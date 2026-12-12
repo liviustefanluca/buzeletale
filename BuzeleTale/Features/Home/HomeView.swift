@@ -164,8 +164,14 @@ struct HomeView: View {
         }
         handle = Services.profile.handle
         let me = handle
-        summaries = Services.library.allSongs().map { HomeSongSummary(song: $0, myHandle: me) }
+        summaries = Services.library.allSongs()
+            .filter { Self.visibleSongIds?.contains($0.id) ?? true }
+            .map { HomeSongSummary(song: $0, myHandle: me) }
     }
+
+    /// When set, the Home list shows only these songs (the event build shows "Valuri Mari" alone).
+    /// nil shows every song.
+    static let visibleSongIds: Set<String>? = ["valuri-mari"]
 }
 
 /// One song in the Home list.
