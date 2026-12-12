@@ -23,6 +23,8 @@ protocol FaceTracking: AnyObject {
     func stop()
     /// Full-screen, mirrored, portrait camera preview backed by the same ARSession.
     func makePreviewView() -> UIView
+    /// Small square, mirrored live close-up of the tracked lips. Updates only while on screen.
+    func makeLipsMirrorView() -> UIView
 }
 
 // MARK: Scoring (Scoring/)

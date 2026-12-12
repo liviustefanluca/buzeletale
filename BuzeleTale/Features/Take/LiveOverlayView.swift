@@ -38,14 +38,6 @@ struct LiveOverlayView: View {
                         .allowsHitTesting(false)
                 }
 
-                if !vm.isCompete {
-                    HStack {
-                        Spacer()
-                        MouthMeter(opening: vm.mouthOpening, tracked: vm.faceVisible)
-                    }
-                    .padding(.trailing, 12)
-                    .offset(y: -40)
-                }
             }
             .onChange(of: companionStage(t: t), initial: true) { _, stage in
                 guard vm.isCompete else { return }
@@ -108,10 +100,12 @@ struct LiveOverlayView: View {
                               companion: companionInput(t: t),
                               score: vm.live.score,
                               combo: vm.live.combo,
-                              mouthOpening: vm.mouthOpening,
+                              lips: vm.lipShape,
                               tracked: vm.faceVisible,
-                              onExit: onExit)
-                    .zIndex(1)
+                              onExit: onExit) {
+                    lipsMirror
+                }
+                .zIndex(1)
                 SyncMeter(sync: vm.live.sync)
                 if let ghost = vm.ghost {
                     GhostRaceBar(myScore: vm.live.score,
@@ -121,26 +115,33 @@ struct LiveOverlayView: View {
                 }
             }
         } else {
-            HStack {
+            HStack(alignment: .top) {
                 ReferenceBadge(t: t)
                 Spacer()
-                if let onExit { ExitButton(action: onExit) }
+                LipsColumn(lips: vm.lipShape, tracked: vm.faceVisible, onExit: onExit) {
+                    lipsMirror
+                }
             }
         }
+    }
+
+    private var lipsMirror: some View {
+        LipsMirror(tracker: vm.tracker, tracked: vm.faceVisible, side: LipsColumnLayout.mirrorSide)
     }
 }
 
 // MARK: - Compete header
 
 /// Robot cheers on the left, your lips on the right, score and combo in between.
-struct CompeteHeader: View {
+struct CompeteHeader<Mirror: View>: View {
     @ObservedObject var brain: CompanionBrain
     let companion: CompanionPose.Input
     let score: Int
     let combo: Int
-    let mouthOpening: Double
+    let lips: LipShape
     let tracked: Bool
     let onExit: (() -> Void)?
+    @ViewBuilder let mirror: () -> Mirror
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -155,11 +156,36 @@ struct CompeteHeader: View {
                     .padding(.leading, -6)
                     .padding(.top, -26)
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    if let onExit { ExitButton(action: onExit).scaleEffect(0.85) }
-                    LipsMeter(opening: mouthOpening, tracked: tracked)
-                }
+                LipsColumn(lips: lips, tracked: tracked, onExit: onExit, mirror: mirror)
             }
+        }
+    }
+}
+
+enum LipsColumnLayout {
+    static let mirrorSide: CGFloat = 76
+}
+
+/// Top right: the live camera close-up of your lips, and under it the virtual lips copying their shape,
+/// so it is obvious the lips are tracked live.
+struct LipsColumn<Mirror: View>: View {
+    let lips: LipShape
+    let tracked: Bool
+    let onExit: (() -> Void)?
+    @ViewBuilder let mirror: () -> Mirror
+
+    var body: some View {
+        VStack(spacing: 2) {
+            mirror()
+                .frame(width: LipsColumnLayout.mirrorSide, height: LipsColumnLayout.mirrorSide)
+                .overlay(alignment: .topTrailing) {
+                    if let onExit {
+                        ExitButton(action: onExit)
+                            .scaleEffect(0.72)
+                            .offset(x: 12, y: -12)
+                    }
+                }
+            LipsMeter(shape: lips, tracked: tracked)
         }
     }
 }
@@ -569,34 +595,7 @@ struct CenteredFlowLayout: Layout {
     }
 }
 
-// MARK: - Mouth meter and reference badge
-
-struct MouthMeter: View {
-    let opening: Double
-    let tracked: Bool
-
-    var body: some View {
-        let o = min(1, max(0, opening))
-        VStack(spacing: 8) {
-            ZStack(alignment: .bottom) {
-                Capsule().fill(.white.opacity(0.15))
-                Capsule()
-                    .fill(LinearGradient(colors: [Theme.lime, Theme.pink], startPoint: .bottom, endPoint: .top))
-                    .frame(height: max(10, 130 * o))
-                    .shadow(color: Theme.pink.opacity(0.6), radius: 8)
-            }
-            .frame(width: 12, height: 130)
-            Image(systemName: "mouth.fill")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(tracked ? .white : Theme.miss)
-                .scaleEffect(1 + 0.6 * o)
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 8)
-        .background(Capsule().fill(.black.opacity(0.4)))
-        .accessibilityLabel("Deschiderea gurii")
-    }
-}
+// MARK: - Reference badge
 
 struct ReferenceBadge: View {
     let t: TimeInterval

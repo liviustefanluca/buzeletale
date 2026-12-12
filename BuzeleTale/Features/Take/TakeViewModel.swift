@@ -83,7 +83,8 @@ final class TakeViewModel: ObservableObject {
     @Published private(set) var calibrationProgress: Double = 0
     @Published private(set) var faceVisible = true
     @Published private(set) var live = LiveScoreState()
-    @Published private(set) var mouthOpening: Double = 0
+    /// Smoothed shape of the player's lips, drives the virtual lips top right.
+    @Published private(set) var lipShape = LipShape.rest
     @Published private(set) var popups: [Popup] = []
     @Published private(set) var judgements: [Int: Judgement] = [:]
     @Published private(set) var ghostPassCount = 0
@@ -291,8 +292,8 @@ final class TakeViewModel: ObservableObject {
     private func handle(_ sample: FaceSample, host: TimeInterval) {
         guard !tornDown else { return }
         if sample.tracked { lastTrackedHost = host }
-        let target = sample.tracked ? Double(sample.opening) : 0
-        mouthOpening += (target - mouthOpening) * 0.5
+        // Untracked: keep the last shape so the lips freeze instead of snapping shut.
+        if sample.tracked { lipShape = lipShape.blended(toward: LipShape(sample), by: 0.5) }
 
         switch phase {
         case .calibrating:

@@ -92,6 +92,35 @@ struct CameraPreview: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
+/// Small square close-up of the tracked lips, fed live by the tracker.
+struct LipsMirror: View {
+    let tracker: FaceTracking
+    let tracked: Bool
+    var side: CGFloat = 84
+
+    var body: some View {
+        LipsMirrorHost(tracker: tracker)
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(.white.opacity(tracked ? 0.35 : 0.15), lineWidth: 1.5)
+            )
+            .opacity(tracked ? 1 : 0.4)
+            .animation(.easeOut(duration: 0.2), value: tracked)
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct LipsMirrorHost: UIViewRepresentable {
+    let tracker: FaceTracking
+
+    func makeUIView(context: Context) -> UIView { tracker.makeLipsMirrorView() }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
 // MARK: - Shared bits
 
 struct ExitButton: View {

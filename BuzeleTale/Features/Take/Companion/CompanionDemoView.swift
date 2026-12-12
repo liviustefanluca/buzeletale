@@ -18,14 +18,21 @@ struct CompanionDemoView: View {
     var body: some View {
         TimelineView(.animation) { context in
             let t = context.date.timeIntervalSince(startedAt)
-            let opening = faceVisible ? max(0, 0.5 * sin(t * 5.5) + 0.3 * sin(t * 13) + 0.2) : 0
+            let lips = Self.demoLips(t)
             ZStack(alignment: .top) {
                 LinearGradient(colors: [Color(hex: "#3A2A4A"), Color(hex: "#120E18")],
                                startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
                 VStack(spacing: 10) {
                     CompeteHeader(brain: brain, companion: input(t: t), score: score, combo: combo,
-                                  mouthOpening: opening, tracked: faceVisible, onExit: {})
+                                  lips: lips, tracked: faceVisible, onExit: {}) {
+                        // No camera in the Simulator: a stand-in for the live lips close-up.
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color(white: 0.12))
+                            .overlay(Image(systemName: "camera.fill").foregroundStyle(.white.opacity(0.4)))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(.white.opacity(0.35), lineWidth: 1.5))
+                    }
                         .zIndex(1)
                     SyncMeter(sync: sync)
                     Spacer()
@@ -68,6 +75,23 @@ struct CompanionDemoView: View {
         .buttonStyle(.bordered)
         .tint(.white)
         .padding(.bottom, 24)
+    }
+
+    /// Cycles through rest, "a", smile, "u", "o" and pressed lips, easing between them.
+    static func demoLips(_ t: TimeInterval) -> LipShape {
+        let shapes: [LipShape] = [
+            .rest,
+            LipShape(open: 0.8, smile: 0, pucker: 0, funnel: 0, thin: 0),
+            LipShape(open: 0.25, smile: 0.9, pucker: 0, funnel: 0, thin: 0),
+            LipShape(open: 0.1, smile: 0, pucker: 0.9, funnel: 0.3, thin: 0),
+            LipShape(open: 0.5, smile: 0, pucker: 0.3, funnel: 0.9, thin: 0),
+            LipShape(open: 0, smile: 0.2, pucker: 0, funnel: 0, thin: 0.9),
+        ]
+        let step = 1.3
+        let i = Int(t / step) % shapes.count
+        let k = min(1, (t.truncatingRemainder(dividingBy: step)) / 0.35)
+        let from = shapes[(i + shapes.count - 1) % shapes.count]
+        return from.blended(toward: shapes[i], by: k)
     }
 
     private func input(t: TimeInterval) -> CompanionPose.Input {

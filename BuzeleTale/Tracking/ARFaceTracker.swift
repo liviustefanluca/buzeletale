@@ -21,11 +21,20 @@ final class ARFaceTracker: NSObject, FaceTracking, ARSessionDelegate {
     private let delegateQueue = DispatchQueue(label: "ro.buzeletale.arsession", qos: .userInteractive)
     private var sceneView: ARSCNView?
     private var running = false
+    private let lipsMirror = LipsMirrorRenderer()
 
     // MARK: FaceTracking
 
     func makePreviewView() -> UIView {
         onMain { self.ensureView() }
+    }
+
+    func makeLipsMirrorView() -> UIView {
+        onMain {
+            let view = LipsMirrorView(frame: .zero)
+            self.lipsMirror.attach(view)
+            return view
+        }
     }
 
     func start() {
@@ -97,11 +106,14 @@ final class ARFaceTracker: NSObject, FaceTracking, ARSessionDelegate {
         }
 
         var sample = FaceSample.empty
+        var trackedFace: ARFaceAnchor?
         for anchor in frame.anchors {
             guard let face = anchor as? ARFaceAnchor, face.isTracked else { continue }
             sample = Self.makeSample(from: face)
+            trackedFace = face
             break
         }
+        lipsMirror.process(frame: frame, face: trackedFace)
 
         DispatchQueue.main.async { [weak self] in
             self?.onSample?(sample, hostTime)
