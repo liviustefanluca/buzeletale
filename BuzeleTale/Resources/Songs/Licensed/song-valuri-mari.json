@@ -1,0 +1,16 @@
+{
+  "id": "valuri-mari",
+  "title": "Valuri Mari",
+  "artist": "The Motans",
+  "audio": "valuri-mari.m4a",
+  "vocal": "valuri-mari-vocal.m4a",
+  "lrc": "valuri-mari.lrc",
+  "words": "valuri-mari-words.json",
+  "takeStart": 34.0,
+  "takeEnd": 70.0,
+  "prepSeconds": 5,
+  "tailSeconds": 2.0,
+  "coverHex": "#3DE0FF",
+  "background": "valuri-mari-bg.jpg",
+  "logo": "valuri-mari-logo.png"
+}

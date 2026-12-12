@@ -1,0 +1,15 @@
+{
+  "id": "nu-ma-duc-la-club",
+  "title": "Nu mă duc la club",
+  "artist": "Theo Rose x DOMINO x Alessandra",
+  "audio": "nu-ma-duc-la-club.m4a",
+  "vocal": "nu-ma-duc-la-club-vocal.m4a",
+  "lrc": "nu-ma-duc-la-club.lrc",
+  "words": "nu-ma-duc-la-club-words.json",
+  "takeStart": 4.0,
+  "takeEnd": 19.0,
+  "prepSeconds": 4,
+  "tailSeconds": 1.9,
+  "coverHex": "#FF2D6F",
+  "background": "nu-ma-duc-la-club-bg.jpg"
+}

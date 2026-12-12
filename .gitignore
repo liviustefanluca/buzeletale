@@ -8,15 +8,5 @@ xcuserdata/
 tools/.venv/
 tools/out/
 
-# Licensed label audio: event use only (HACKSTAGE Art. 9.1), never commit
-BuzeleTale/Resources/Songs/Licensed/
-licensed/
-# Artist photos from Spotify, used with Global Records' permission for the event. Never commit.
-BuzeleTale/Resources/Artists/Licensed/
-# Global Records logo from globalrecords.com, used with the label's permission for the event. Never commit.
-BuzeleTale/Resources/Brand/Licensed/
-# Album covers (label artwork), used with Global Records' permission for the event. Never commit.
-BuzeleTale/Resources/Covers/Licensed/
-
-# Studio app: licensed demo package (Valuri Mari words, vocal stem, cover), never commit
-BuzeleTaleStudio/Resources/Licensed/
+# Label media (Global Records artist photos, covers, logo, Valuri Mari audio) is committed on purpose:
+# used with the label's permission for HACKSTAGE, and the GitHub repo is private. Keep it private.
