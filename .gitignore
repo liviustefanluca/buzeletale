@@ -17,3 +17,6 @@ BuzeleTale/Resources/Artists/Licensed/
 BuzeleTale/Resources/Brand/Licensed/
 # Album covers (label artwork), used with Global Records' permission for the event. Never commit.
 BuzeleTale/Resources/Covers/Licensed/
+
+# Studio app: licensed demo package (Valuri Mari words, vocal stem, cover), never commit
+BuzeleTaleStudio/Resources/Licensed/

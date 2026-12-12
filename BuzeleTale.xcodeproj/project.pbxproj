@@ -179,6 +179,7 @@
 				DEVELOPMENT_TEAM = ATRNJM922K;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = BuzeleTale;
 				INFOPLIST_KEY_NSCameraUsageDescription = "BuzeleTale urmărește buzele tale cu camera frontală ca să-ți dea scorul la playback.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Salvăm clipul tău cu scorul în Poze.";
@@ -213,6 +214,7 @@
 				DEVELOPMENT_TEAM = ATRNJM922K;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = BuzeleTale;
 				INFOPLIST_KEY_NSCameraUsageDescription = "BuzeleTale urmărește buzele tale cu camera frontală ca să-ți dea scorul la playback.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Salvăm clipul tău cu scorul în Poze.";
