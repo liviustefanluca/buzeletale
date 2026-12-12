@@ -299,27 +299,11 @@ struct OverlayBuilder {
         wordmark.frame.origin = CGPoint(x: margin, y: 96)
         group.addSublayer(wordmark)
 
-        var y: CGFloat = wordmark.frame.maxY + 2
         if let handle = handleText {
             let label = OverlayText.fittedLabel(handle, size: 46, minSize: 28, color: OverlayPalette.white, maxWidth: 560)
-            label.frame.origin = CGPoint(x: margin, y: y)
+            label.frame.origin = CGPoint(x: margin, y: wordmark.frame.maxY + 2)
             group.addSublayer(label)
-            y = label.frame.maxY + 10
-        } else {
-            y += 10
         }
-
-        let tagText = OverlayText.layer(OverlayText.attributed("O SINGURĂ DUBLĂ", font: OverlayFont.heavy(24),
-                                                               color: OverlayPalette.lime, kern: 2))
-        let pill = CALayer()
-        pill.frame = CGRect(x: margin, y: y, width: tagText.bounds.width + 36, height: tagText.bounds.height + 14)
-        pill.cornerRadius = pill.bounds.height / 2
-        pill.borderWidth = 3
-        pill.borderColor = OverlayPalette.lime
-        pill.backgroundColor = OverlayPalette.shade(0.35)
-        tagText.frame.origin = CGPoint(x: 18, y: 7)
-        pill.addSublayer(tagText)
-        group.addSublayer(pill)
 
         // Right column: SCOR label, score, sync meter, combo.
         let right = width - margin
@@ -792,20 +776,88 @@ struct OverlayBuilder {
             bottom = handleLabel.frame.maxY
         }
 
-        let ctaText = OverlayText.layer(OverlayText.attributed("Poți mai bine? BuzeleTale", font: OverlayFont.heavy(46),
-                                                               color: OverlayPalette.white))
+        // Call to action: "Poți mai bine? Hai pe", then a home-screen style app icon and its name.
         let cta = CALayer()
-        cta.bounds = CGRect(x: 0, y: 0, width: ctaText.bounds.width + 90, height: ctaText.bounds.height + 44)
-        cta.cornerRadius = cta.bounds.height / 2
-        cta.backgroundColor = OverlayPalette.pink
-        cta.shadowColor = OverlayPalette.pink
-        cta.shadowOpacity = 0.7
-        cta.shadowRadius = 24
-        cta.shadowOffset = .zero
-        ctaText.frame.origin = CGPoint(x: 45, y: 22)
-        cta.addSublayer(ctaText)
-        center(cta, top: max(bottom + 90, 1240))
+        let ctaText = OverlayText.layer(OverlayText.attributed("Poți mai bine? Hai pe", font: OverlayFont.heavy(52),
+                                                               color: OverlayPalette.white))
+        let icon = Self.appIcon(side: 220)
+        let appName = OverlayText.layer(OverlayText.attributed("BuzeleTale", font: OverlayFont.bold(40),
+                                                               color: OverlayPalette.white))
+        let ctaWidth = max(ctaText.bounds.width, icon.bounds.width, appName.bounds.width)
+        func stack(_ layer: CALayer, top: CGFloat) {
+            layer.frame.origin = CGPoint(x: (ctaWidth - layer.bounds.width) / 2, y: top)
+            cta.addSublayer(layer)
+        }
+        stack(ctaText, top: 0)
+        stack(icon, top: ctaText.frame.maxY + 30)
+        stack(appName, top: icon.frame.maxY + 14)
+        cta.bounds = CGRect(x: 0, y: 0, width: ctaWidth, height: appName.frame.maxY)
+        center(cta, top: max(bottom + 80, 1180))
         cta.add(OverlayAnim.bump(at: endCardStart + 0.6, from: 0.8, duration: 0.3), forKey: "bump")
         return group
+    }
+
+    /// A made-up iOS app icon: pink-to-violet squircle with white lips.
+    static func appIcon(side: CGFloat) -> CALayer {
+        let icon = CAGradientLayer()
+        icon.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        icon.colors = [OverlayPalette.hex("#FF2D6F"), OverlayPalette.hex("#8A2BE2")]
+        icon.startPoint = CGPoint(x: 0, y: 0)
+        icon.endPoint = CGPoint(x: 1, y: 1)
+        icon.cornerRadius = side * 0.225
+        icon.cornerCurve = .continuous
+        icon.masksToBounds = true
+
+        // Lips drawn in a 120x84 box (y down, like the rest of the overlay), scaled to the icon.
+        let upper = CGMutablePath()
+        upper.move(to: CGPoint(x: 0, y: 40))
+        upper.addCurve(to: CGPoint(x: 44, y: 8), control1: CGPoint(x: 14, y: 24), control2: CGPoint(x: 28, y: 4))
+        upper.addCurve(to: CGPoint(x: 60, y: 17), control1: CGPoint(x: 52, y: 10), control2: CGPoint(x: 56, y: 13))
+        upper.addCurve(to: CGPoint(x: 76, y: 8), control1: CGPoint(x: 64, y: 13), control2: CGPoint(x: 68, y: 10))
+        upper.addCurve(to: CGPoint(x: 120, y: 40), control1: CGPoint(x: 92, y: 4), control2: CGPoint(x: 106, y: 24))
+        upper.addCurve(to: CGPoint(x: 0, y: 40), control1: CGPoint(x: 80, y: 47), control2: CGPoint(x: 40, y: 47))
+        upper.closeSubpath()
+        let lower = CGMutablePath()
+        lower.move(to: CGPoint(x: 2, y: 45))
+        lower.addCurve(to: CGPoint(x: 118, y: 45), control1: CGPoint(x: 40, y: 53), control2: CGPoint(x: 80, y: 53))
+        lower.addCurve(to: CGPoint(x: 2, y: 45), control1: CGPoint(x: 98, y: 92), control2: CGPoint(x: 22, y: 92))
+        lower.closeSubpath()
+
+        let scale = side * 0.6 / 120
+        let lips = CAShapeLayer()
+        let path = CGMutablePath()
+        path.addPath(upper)
+        path.addPath(lower)
+        lips.path = path
+        lips.fillColor = OverlayPalette.white
+        lips.bounds = CGRect(x: 0, y: 0, width: 120, height: 84)
+        lips.position = CGPoint(x: side / 2, y: side / 2 + side * 0.02)
+        lips.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+        lips.shadowColor = OverlayPalette.shade(1)
+        lips.shadowOpacity = 0.25
+        lips.shadowRadius = 6
+        lips.shadowOffset = .zero
+        icon.addSublayer(lips)
+
+        // Soft top sheen, like a glossy home-screen icon.
+        let sheen = CAGradientLayer()
+        sheen.frame = icon.bounds
+        sheen.colors = [CGColor(red: 1, green: 1, blue: 1, alpha: 0.22), CGColor(red: 1, green: 1, blue: 1, alpha: 0)]
+        sheen.startPoint = CGPoint(x: 0.5, y: 0)
+        sheen.endPoint = CGPoint(x: 0.5, y: 0.55)
+        icon.addSublayer(sheen)
+
+        // The rounded mask clips the shadow, so the glow sits on a wrapper.
+        let wrapper = CALayer()
+        wrapper.bounds = icon.bounds
+        wrapper.shadowColor = OverlayPalette.pink
+        wrapper.shadowOpacity = 0.6
+        wrapper.shadowRadius = 26
+        wrapper.shadowOffset = .zero
+        wrapper.shadowPath = CGPath(roundedRect: icon.bounds, cornerWidth: icon.cornerRadius,
+                                    cornerHeight: icon.cornerRadius, transform: nil)
+        icon.position = CGPoint(x: side / 2, y: side / 2)
+        wrapper.addSublayer(icon)
+        return wrapper
     }
 }

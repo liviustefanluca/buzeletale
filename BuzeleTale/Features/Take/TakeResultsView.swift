@@ -16,7 +16,6 @@ struct TakeResultsView: View {
                 scoreBlock
                 statsRow
                 countsRow
-                WordBreakdown(song: vm.song, results: vm.log?.words ?? [])
                 rivalLine
                 videoSection
                 NeonButton(title: "Gata", color: .white, filled: false, action: onDone)
@@ -85,25 +84,21 @@ struct TakeResultsView: View {
     @ViewBuilder
     private var rivalLine: some View {
         if let rival = vm.rival {
-            let beat = vm.finalScore > rival.score
-            HStack(spacing: 10) {
-                Image(systemName: beat ? "crown.fill" : "flag.checkered")
-                    .foregroundStyle(beat ? Theme.lime : Theme.cyan)
-                Group {
-                    if beat {
+            if vm.finalScore > rival.score {
+                HStack(spacing: 10) {
+                    Image(systemName: "crown.fill")
+                        .foregroundStyle(Theme.lime)
+                    Group {
                         Text("L-ai bătut pe ") + Text("@\(rival.handle)").foregroundColor(Theme.cyan)
                             + Text(" (\(rival.score.formatted()))")
-                    } else {
-                        Text("De bătut: ") + Text("@\(rival.handle)").foregroundColor(Theme.cyan)
-                            + Text(" cu \(rival.score.formatted())")
                     }
+                    .font(Theme.body(17, weight: .heavy))
+                    .foregroundStyle(.white)
+                    Spacer(minLength: 0)
                 }
-                .font(Theme.body(17, weight: .heavy))
-                .foregroundStyle(.white)
-                Spacer(minLength: 0)
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
             }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
         } else {
             Text("Primul pe tabelă! Acum ceilalți te vânează pe tine.")
                 .font(Theme.body(17, weight: .heavy))
@@ -323,58 +318,5 @@ final class PlayerContainerView: UIView {
         looper = nil
         player = nil
         playerLayer.player = nil
-    }
-}
-
-
-/// Per-word score breakdown (timing / energy / shape) for tuning and for curious players.
-private struct WordBreakdown: View {
-    let song: Song
-    let results: [WordResult]
-    @State private var open = false
-
-    var body: some View {
-        if !results.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    withAnimation(.snappy) { open.toggle() }
-                } label: {
-                    HStack {
-                        Text("DETALII PE CUVINTE").font(Theme.body(14, weight: .heavy)).tracking(1)
-                        Spacer()
-                        Image(systemName: open ? "chevron.up" : "chevron.down")
-                    }
-                    .foregroundStyle(Theme.textSecondary)
-                }
-                if open {
-                    HStack {
-                        Text("cuvânt").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("ritm").frame(width: 44)
-                        Text("forță").frame(width: 44)
-                        Text("formă").frame(width: 44)
-                    }
-                    .font(Theme.body(11, weight: .bold)).foregroundStyle(Theme.textSecondary)
-                    let texts = Dictionary(uniqueKeysWithValues: song.allWords.map { ($0.id, $0.text) })
-                    ForEach(results, id: \.wordId) { r in
-                        HStack {
-                            Text(texts[r.wordId] ?? "?")
-                                .foregroundStyle(Theme.color(for: r.judgement))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            pct(r.timing); pct(r.energy); pct(r.shape)
-                        }
-                        .font(Theme.body(14, weight: .semibold))
-                    }
-                }
-            }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
-        }
-    }
-
-    private func pct(_ x: Double) -> some View {
-        Text("\(Int((x * 100).rounded()))")
-            .monospacedDigit()
-            .foregroundStyle(x >= 0.6 ? Theme.lime : (x >= 0.35 ? .white : Theme.miss))
-            .frame(width: 44)
     }
 }
