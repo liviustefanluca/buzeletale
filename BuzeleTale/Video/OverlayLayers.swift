@@ -551,7 +551,7 @@ struct OverlayBuilder {
             if t + life <= 0 || t >= endCardStart { continue }
 
             let color = OverlayPalette.color(for: result.judgement)
-            let text = OverlayText.attributed(result.judgement.label, font: OverlayFont.heavy(86), color: color,
+            let text = OverlayText.attributed(result.judgement.label, font: OverlayFont.heavy(80), color: color,
                                               alignment: .center)
             if result.points > 0 {
                 text.append(OverlayText.attributed("\n+\(OverlayText.score(result.points))", font: OverlayFont.heavy(54),
@@ -564,8 +564,8 @@ struct OverlayBuilder {
             let r1 = (sin(seed) * 43758.5453).truncatingRemainder(dividingBy: 1)
             let r2 = (sin(seed * 1.7) * 24634.6345).truncatingRemainder(dividingBy: 1)
             let side: CGFloat = index % 2 == 0 ? -1 : 1
-            let x = width / 2 + side * 150 + CGFloat(r1) * 50
-            let y: CGFloat = 1080 + CGFloat(r2) * 40
+            let x = width / 2 + side * 235 + CGFloat(r1) * 30
+            let y: CGFloat = 1060 + CGFloat(r2) * 40
             let tilt = (side * 5 + CGFloat(r2) * 4) * .pi / 180
 
             layer.position = CGPoint(x: x, y: y)
