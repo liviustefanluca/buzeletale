@@ -205,4 +205,6 @@ enum TakeMode: Hashable {
     case compete
     /// Records the performer's mouth as the song's scoring reference.
     case reference
+    /// Live 1v1 against a nearby phone: scored like compete, no clip, not on the leaderboard.
+    case battle
 }

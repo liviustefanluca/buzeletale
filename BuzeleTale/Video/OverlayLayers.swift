@@ -149,9 +149,15 @@ enum OverlayAnim {
     /// Uses beginTime = AVCoreAnimationBeginTimeAtZero + firstTime (never a plain 0), fill both ways.
     static func keyframes(_ keyPath: String, _ frames: [(TimeInterval, Any)],
                           mode: CAAnimationCalculationMode = .linear) -> CAKeyframeAnimation {
-        let sorted = frames.enumerated()
+        var sorted = frames.enumerated()
             .sorted { $0.element.0 == $1.element.0 ? $0.offset < $1.offset : $0.element.0 < $1.element.0 }
             .map(\.element)
+        // Frames before the video start collapse onto 0 (the last of them wins). A timeOffset would also
+        // work at first, but it wraps the animation round once it passes its end, showing the early values again.
+        let early = sorted.filter { $0.0 <= 0 }
+        if let first = early.first, let last = early.last, first.0 < 0 {
+            sorted = [(0, last.1)] + sorted.filter { $0.0 > 0 }
+        }
         let start = sorted.first?.0 ?? 0
         let end = sorted.last?.0 ?? 0
         let duration = max(end - start, 0.001)
@@ -160,13 +166,7 @@ enum OverlayAnim {
         animation.keyTimes = sorted.map { NSNumber(value: min(1, max(0, ($0.0 - start) / duration))) }
         animation.calculationMode = mode
         animation.duration = duration
-        if start >= 0 {
-            animation.beginTime = AVCoreAnimationBeginTimeAtZero + start
-        } else {
-            // Starts before the video: begin at video zero, already `-start` seconds in.
-            animation.beginTime = AVCoreAnimationBeginTimeAtZero
-            animation.timeOffset = -start
-        }
+        animation.beginTime = AVCoreAnimationBeginTimeAtZero + max(0, start)
         animation.fillMode = .both
         animation.isRemovedOnCompletion = false
         return animation
@@ -255,6 +255,27 @@ final class OverlayComposer {
     private var height: CGFloat { Self.canvas.height }
     private let margin: CGFloat = 60
     private let handleText: String?
+    /// Battle, my side: the opponent's handle. The frame is split (opponent on top, me below).
+    private let rivalText: String?
+    /// Battle, the opponent's side: this composer draws the top half (their words, score and verdicts).
+    private let isRivalPanel: Bool
+    private var isDuel: Bool { rivalText != nil || isRivalPanel }
+    /// Top of the HUD, the popups' line and the bottom of the karaoke block.
+    private var hudTop: CGFloat { isRivalPanel ? 70 : (isDuel ? Self.canvas.height / 2 + 60 : 96) }
+    private var popupY: CGFloat { isRivalPanel ? 470 : (isDuel ? 1410 : 1060) }
+    private var karaokeBottom: CGFloat { isRivalPanel ? 790 : (isDuel ? 1720 : 1490) }
+    private var accent: CGColor { isRivalPanel ? OverlayPalette.cyan : OverlayPalette.pink }
+    /// Running score (after the last verdict added).
+    var score: Int { running }
+
+    // Battle: the opponent's total and the tug bar along the split (my side only).
+    private var rivalRunning = 0
+    private var tugFill: CALayer?
+    private var tugBadge: CALayer?
+    private var tugShare: Double = 0.5
+    private var tugTime: TimeInterval = 0
+    private var tugFrames: [(TimeInterval, Any)] = [(0, 0.5)]
+    private var badgeFrames: [(TimeInterval, Any)] = []
 
     private let live = CALayer()
     private let hudGroup = CALayer()
@@ -288,12 +309,14 @@ final class OverlayComposer {
 
     private var popupIndex = 0
 
-    init(song: Song, handle: String, firstSongTime: TimeInterval, endCardStart: TimeInterval) {
+    init(song: Song, handle: String, firstSongTime: TimeInterval, endCardStart: TimeInterval,
+         rivalHandle: String? = nil, rivalPanel: Bool = false) {
+        isRivalPanel = rivalPanel
         self.song = song
         self.firstSongTime = firstSongTime
         self.endCardStart = endCardStart
-        let trimmed = handle.trimmingCharacters(in: .whitespacesAndNewlines)
-        handleText = trimmed.isEmpty ? nil : (trimmed.hasPrefix("@") ? trimmed : "@" + trimmed)
+        handleText = Self.atHandle(handle)
+        rivalText = rivalHandle.map { Self.atHandle($0) ?? "@adversar" }
 
         root = CALayer()
         root.frame = CGRect(origin: .zero, size: Self.canvas)
@@ -305,6 +328,7 @@ final class OverlayComposer {
         live.addSublayer(karaoke())
         hudGroup.frame = root.bounds
         buildHud()
+        if rivalText != nil { buildDuelHud() }
         live.addSublayer(hudGroup)
         popupGroup.frame = root.bounds
         live.addSublayer(popupGroup)
@@ -314,6 +338,11 @@ final class OverlayComposer {
     }
 
     private func vt(_ songTime: TimeInterval) -> TimeInterval { songTime - firstSongTime }
+
+    private static func atHandle(_ handle: String) -> String? {
+        let trimmed = handle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : (trimmed.hasPrefix("@") ? trimmed : "@" + trimmed)
+    }
 
     /// Adds one verdict. Call in verdict order (increasing decidedAt).
     func add(_ result: WordResult) {
@@ -362,6 +391,25 @@ final class OverlayComposer {
     private func scrims() -> CALayer {
         let group = CALayer()
         group.frame = CGRect(origin: .zero, size: Self.canvas)
+        if isDuel {
+            // Top of the half for the HUD, bottom of it for the karaoke.
+            let halfTop: CGFloat = isRivalPanel ? 0 : Self.canvas.height / 2
+            let shade = CAGradientLayer()
+            shade.frame = CGRect(x: 0, y: halfTop, width: width, height: 380)
+            shade.colors = [OverlayPalette.shade(0.6), OverlayPalette.shade(0)]
+            shade.startPoint = CGPoint(x: 0.5, y: 0)
+            shade.endPoint = CGPoint(x: 0.5, y: 1)
+            group.addSublayer(shade)
+            let bottomTop = halfTop + 460
+            let bottom = CAGradientLayer()
+            bottom.frame = CGRect(x: 0, y: bottomTop, width: width, height: Self.canvas.height / 2 - 460)
+            bottom.colors = [OverlayPalette.shade(0), OverlayPalette.shade(0.55), OverlayPalette.shade(0.85)]
+            bottom.locations = [0, 0.35, 1]
+            bottom.startPoint = CGPoint(x: 0.5, y: 0)
+            bottom.endPoint = CGPoint(x: 0.5, y: 1)
+            group.addSublayer(bottom)
+            return group
+        }
 
         let top = CAGradientLayer()
         top.frame = CGRect(x: 0, y: 0, width: width, height: 440)
@@ -388,12 +436,13 @@ final class OverlayComposer {
         // Left column: wordmark and handle.
         let wordmark = OverlayText.layer(OverlayText.attributed("BUZELETALE", font: OverlayFont.heavy(34),
                                                                 color: OverlayPalette.pink, kern: 5))
-        wordmark.frame.origin = CGPoint(x: margin, y: 96)
-        group.addSublayer(wordmark)
+        wordmark.frame.origin = CGPoint(x: margin, y: hudTop)
+        if !isRivalPanel { group.addSublayer(wordmark) }
 
         if let handle = handleText {
-            let label = OverlayText.fittedLabel(handle, size: 46, minSize: 28, color: OverlayPalette.white, maxWidth: 560)
-            label.frame.origin = CGPoint(x: margin, y: wordmark.frame.maxY + 2)
+            let label = OverlayText.fittedLabel(handle, size: 46, minSize: 28,
+                                                color: isDuel ? accent : OverlayPalette.white, maxWidth: 560)
+            label.frame.origin = CGPoint(x: margin, y: isRivalPanel ? hudTop + 20 : wordmark.frame.maxY + 2)
             group.addSublayer(label)
         }
 
@@ -401,7 +450,7 @@ final class OverlayComposer {
         let right = width - margin
         let scoreLabel = OverlayText.layer(OverlayText.attributed("SCOR", font: OverlayFont.heavy(26),
                                                                   color: OverlayPalette.secondary, kern: 3))
-        scoreLabel.frame.origin = CGPoint(x: right - scoreLabel.bounds.width, y: 96)
+        scoreLabel.frame.origin = CGPoint(x: right - scoreLabel.bounds.width, y: hudTop)
         group.addSublayer(scoreLabel)
 
         scoreRightEdge = right
@@ -419,7 +468,7 @@ final class OverlayComposer {
         let pill = CALayer()
         pill.frame = CGRect(x: right - comboSize.width, y: meterTop + 34, width: comboSize.width, height: comboSize.height)
         pill.cornerRadius = comboSize.height / 2
-        pill.backgroundColor = OverlayPalette.pink
+        pill.backgroundColor = accent
         pill.opacity = 0
         pill.add(OverlayAnim.keyframes("opacity", pillFrames), forKey: "visible")
         group.addSublayer(pill)
@@ -432,7 +481,7 @@ final class OverlayComposer {
         text.anchorPoint = CGPoint(x: 1, y: 0.5)
         text.frame.origin = CGPoint(x: scoreRightEdge - text.bounds.width, y: scoreTop)
         text.opacity = 0
-        text.shadowColor = OverlayPalette.pink
+        text.shadowColor = accent
         text.shadowOpacity = 0.6
         text.shadowRadius = 14
         text.shadowOffset = .zero
@@ -441,6 +490,7 @@ final class OverlayComposer {
 
     private func addScore(_ value: Int, at t: TimeInterval) {
         running = value
+        if isDuel { updateTug(at: t) }
         if let current = currentScore {
             if t <= 0 {
                 current.layer.removeFromSuperlayer() // replaced before the video starts
@@ -466,7 +516,7 @@ final class OverlayComposer {
         track.masksToBounds = true
 
         let fill = CAGradientLayer()
-        fill.colors = [OverlayPalette.pink, OverlayPalette.lime]
+        fill.colors = [accent, OverlayPalette.lime]
         fill.startPoint = CGPoint(x: 0, y: 0.5)
         fill.endPoint = CGPoint(x: 1, y: 0.5)
         fill.anchorPoint = CGPoint(x: 0, y: 0.5)
@@ -542,7 +592,7 @@ final class OverlayComposer {
         let font = OverlayFont.heavy(74)
         let rowHeight: CGFloat = 90
         let maxRowWidth = width - 2 * 70
-        let blockBottom: CGFloat = 1490
+        let blockBottom = karaokeBottom
         let space: CGFloat = 20 // trailing spaces measure as zero width, so use a fixed gap
 
         for (index, line) in lines.enumerated() {
@@ -798,7 +848,7 @@ final class OverlayComposer {
         let r2 = (sin(seed * 1.7) * 24634.6345).truncatingRemainder(dividingBy: 1)
         let side: CGFloat = index % 2 == 0 ? -1 : 1
         let x = width / 2 + side * 235 + CGFloat(r1) * 30
-        let y: CGFloat = 1060 + CGFloat(r2) * 40
+        let y: CGFloat = popupY + CGFloat(r2) * 40
         let tilt = (side * 5 + CGFloat(r2) * 4) * .pi / 180
 
         layer.position = CGPoint(x: x, y: y)
@@ -818,6 +868,181 @@ final class OverlayComposer {
         ]), forKey: "spring")
         popupGroup.addSublayer(layer)
         Self.drawText(in: layer)
+    }
+
+    // MARK: Battle
+
+    /// The tug bar with the VS badge on the split (the opponent's half has its own composer).
+    private func buildDuelHud() {
+        let group = hudGroup
+        let mid = height / 2
+        let barHeight: CGFloat = 14
+        let bar = CALayer()
+        bar.frame = CGRect(x: 0, y: mid - barHeight / 2, width: width, height: barHeight)
+        bar.backgroundColor = OverlayPalette.cyan
+        let fill = CALayer()
+        fill.anchorPoint = CGPoint(x: 1, y: 0.5)
+        fill.bounds = CGRect(x: 0, y: 0, width: width, height: barHeight)
+        fill.position = CGPoint(x: width, y: barHeight / 2)
+        fill.backgroundColor = OverlayPalette.pink
+        fill.transform = CATransform3DMakeScale(0.5, 1, 1)
+        bar.addSublayer(fill)
+        group.addSublayer(bar)
+        tugFill = fill
+
+        let badge = CALayer()
+        badge.bounds = CGRect(x: 0, y: 0, width: 108, height: 108)
+        badge.cornerRadius = 54
+        badge.backgroundColor = OverlayPalette.lime
+        badge.borderColor = OverlayPalette.black
+        badge.borderWidth = 8
+        badge.position = CGPoint(x: width / 2, y: mid)
+        let vs = OverlayText.layer(OverlayText.attributed("VS", font: OverlayFont.heavy(42), color: OverlayPalette.black))
+        vs.position = CGPoint(x: 54, y: 54)
+        badge.addSublayer(vs)
+        group.addSublayer(badge)
+        tugBadge = badge
+        badgeFrames = [(0, width / 2)]
+    }
+
+    /// The opponent's running score at this song time, for the tug bar. Call in time order.
+    func setRivalScore(_ value: Int, at songTime: TimeInterval) {
+        guard rivalText != nil, value != rivalRunning else { return }
+        rivalRunning = value
+        updateTug(at: vt(songTime))
+    }
+
+    /// Slides the tug bar to the current share of the two scores.
+    private func updateTug(at t: TimeInterval) {
+        guard let fill = tugFill, let badge = tugBadge else { return }
+        let share = min(0.9, max(0.1, Double(running + 400) / Double(running + rivalRunning + 800)))
+        guard abs(share - tugShare) > 0.001 else { return }
+        let start = max(t, tugTime)
+        tugFrames.append((start, tugShare))
+        tugFrames.append((start + 0.3, share))
+        badgeFrames.append((start, width * CGFloat(1 - tugShare)))
+        badgeFrames.append((start + 0.3, width * CGFloat(1 - share)))
+        tugShare = share
+        tugTime = start + 0.3
+        fill.add(OverlayAnim.keyframes("transform.scale.x", tugFrames), forKey: "tug")
+        badge.add(OverlayAnim.keyframes("position.x", badgeFrames), forKey: "tug")
+    }
+
+    /// Battle end card: winner, both final scores, call to action. Only the first finish counts.
+    func finishDuel(log: TakeLog, rivalScore: Int) {
+        guard !finished else { return }
+        finished = true
+        let card = duelEndCard(myScore: log.finalScore, rivalScore: rivalScore)
+        root.addSublayer(card)
+        Self.drawText(in: card)
+    }
+
+    private func duelEndCard(myScore: Int, rivalScore: Int) -> CALayer {
+        let group = CALayer()
+        group.frame = CGRect(origin: .zero, size: Self.canvas)
+        group.opacity = 0
+        group.add(OverlayAnim.visible(from: endCardStart, to: nil, fadeIn: 0.4), forKey: "fadeIn")
+
+        let dim = CALayer()
+        dim.frame = group.bounds
+        dim.backgroundColor = OverlayPalette.shade(0.78)
+        group.addSublayer(dim)
+
+        let content = CALayer()
+        content.frame = group.bounds
+        group.addSublayer(content)
+        content.add(OverlayAnim.keyframes("transform.scale", [
+            (endCardStart, 0.7), (endCardStart + 0.3, 1.05), (endCardStart + 0.45, 1.0),
+        ]), forKey: "pop")
+
+        let me = handleText ?? "@eu", them = rivalText ?? "@adversar"
+        let gold = OverlayPalette.hex("#FFD23D")
+        let tie = myScore == rivalScore
+        let won = myScore > rivalScore
+        let maxWidth = width - 2 * margin
+        func center(_ layer: CALayer, top: CGFloat) {
+            layer.frame.origin = CGPoint(x: width / 2 - layer.bounds.width / 2, y: top)
+            content.addSublayer(layer)
+        }
+
+        let wordmark = OverlayText.layer(OverlayText.attributed("DUEL BUZELETALE", font: OverlayFont.heavy(36),
+                                                                color: OverlayPalette.pink, kern: 6))
+        center(wordmark, top: 360)
+
+        var y: CGFloat = 450
+        if !tie, let crown = Self.crownImage(color: gold) {
+            let layer = CALayer()
+            layer.contents = crown
+            layer.contentsGravity = .resizeAspect
+            layer.bounds = CGRect(x: 0, y: 0, width: 230, height: 190)
+            center(layer, top: y)
+            layer.add(OverlayAnim.keyframes("transform.rotation.z", [
+                (endCardStart + 0.3, -0.12), (endCardStart + 0.5, 0.1), (endCardStart + 0.7, 0.0),
+            ]), forKey: "wiggle")
+            y = layer.frame.maxY + 20
+        }
+        let title = OverlayText.fittedLabel(tie ? "EGALITATE!" : (won ? me : them), size: 120, minSize: 60,
+                                            color: tie ? OverlayPalette.lime : gold, maxWidth: maxWidth)
+        title.shadowColor = tie ? OverlayPalette.lime : gold
+        title.shadowOpacity = 0.7
+        title.shadowRadius = 28
+        title.shadowOffset = .zero
+        center(title, top: y)
+        y = title.frame.maxY + 6
+        if !tie {
+            let sub = OverlayText.layer(OverlayText.attributed("CÂȘTIGĂ DUELUL!", font: OverlayFont.heavy(66),
+                                                               color: OverlayPalette.white))
+            center(sub, top: y)
+            y = sub.frame.maxY
+        }
+
+        // Both scores, winner first.
+        let rows = [(me, myScore, OverlayPalette.pink), (them, rivalScore, OverlayPalette.cyan)]
+            .sorted { $0.1 > $1.1 }
+        y += 60
+        for (index, row) in rows.enumerated() {
+            let name = OverlayText.fittedLabel(row.0, size: 52, minSize: 30, color: OverlayPalette.white, maxWidth: 520)
+            let score = OverlayText.layer(OverlayText.attributed(OverlayText.score(row.1), font: OverlayFont.heavy(76),
+                                                                 color: row.2))
+            let rowHeight = max(name.bounds.height, score.bounds.height)
+            name.frame.origin = CGPoint(x: 130, y: y + (rowHeight - name.bounds.height) / 2)
+            score.frame.origin = CGPoint(x: width - 130 - score.bounds.width, y: y + (rowHeight - score.bounds.height) / 2)
+            content.addSublayer(name)
+            content.addSublayer(score)
+            y += rowHeight
+            if index == 0 {
+                let line = CALayer()
+                line.frame = CGRect(x: 130, y: y + 14, width: width - 260, height: 3)
+                line.backgroundColor = OverlayPalette.hex("#FFFFFF", alpha: 0.25)
+                content.addSublayer(line)
+                y += 30
+            }
+        }
+
+        // Call to action: a duel invite, then the app icon and its name.
+        let cta = OverlayText.layer(OverlayText.attributed("Provoacă-ți prietenii pe", font: OverlayFont.heavy(50),
+                                                           color: OverlayPalette.white))
+        center(cta, top: max(y + 90, 1240))
+        let icon = Self.appIcon(side: 190)
+        center(icon, top: cta.frame.maxY + 28)
+        icon.add(OverlayAnim.bump(at: endCardStart + 0.6, from: 0.8, duration: 0.3), forKey: "bump")
+        let name = OverlayText.layer(OverlayText.attributed("BuzeleTale", font: OverlayFont.bold(40),
+                                                            color: OverlayPalette.white))
+        center(name, top: icon.frame.maxY + 12)
+        return group
+    }
+
+    private static func crownImage(color: CGColor) -> CGImage? {
+        #if canImport(UIKit)
+        let config = UIImage.SymbolConfiguration(pointSize: 170, weight: .black)
+        guard let symbol = UIImage(systemName: "crown.fill", withConfiguration: config)?
+            .withTintColor(UIColor(cgColor: color), renderingMode: .alwaysOriginal) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: symbol.size, format: format).image { _ in symbol.draw(at: .zero) }.cgImage
+        #else
+        return nil
+        #endif
     }
 
     // MARK: End card

@@ -9,6 +9,7 @@ enum Theme {
     static let lime = Color(hex: "#C6FF3D")     // BUN, positive
     static let cyan = Color(hex: "#3DE0FF")     // ghost, info
     static let miss = Color(hex: "#FF5A36")     // RATAT
+    static let gold = Color(hex: "#FFD23D")     // duel winner
     /// Verdict ladder: PERFECT green, BUN yellow-green, APROAPE yellow-orange, RATAT muted orange-red (missMuted).
     static let perfectGreen = Color(hex: "#3EE07F")
     static let goodYellowGreen = Color(hex: "#C7E84A")

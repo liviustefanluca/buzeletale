@@ -13,6 +13,8 @@ struct HomeScreen: View {
                     .rise(appeared, 0)
                 hero
                     .rise(appeared, 0.06)
+                DuelCard()
+                    .rise(appeared, 0.09)
                 artistsRow
                     .rise(appeared, 0.12)
                 trending
@@ -249,5 +251,52 @@ extension View {
             .opacity(shown ? 1 : 0)
             .offset(y: shown ? 0 : 24)
             .animation(.spring(response: 0.55, dampingFraction: 0.82).delay(delay), value: shown)
+    }
+}
+
+/// Home entry to a live duel with a nearby phone.
+private struct DuelCard: View {
+    @EnvironmentObject private var duel: DuelSession
+
+    var body: some View {
+        Button { duel.openChallenge() } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(Theme.lime).frame(width: 50, height: 50)
+                        .shadow(color: Theme.lime.opacity(0.6), radius: 12)
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 22, weight: .black))
+                        .foregroundStyle(.black)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Duel față în față")
+                        .font(Theme.body(19, weight: .black))
+                        .foregroundStyle(.white)
+                    Text(duel.nearby.isEmpty
+                         ? "Provoacă pe cineva de lângă tine"
+                         : "\(duel.nearby.count == 1 ? "@\(duel.nearby[0].handle) e" : "\(duel.nearby.count) jucători sunt") lângă tine")
+                        .font(Theme.body(14, weight: .bold))
+                        .foregroundStyle(duel.nearby.isEmpty ? Theme.textSecondary : Theme.cyan)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text("Provoacă")
+                    .font(Theme.body(15, weight: .black))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(Capsule().fill(Theme.cyan))
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(LinearGradient(colors: [Theme.cyan.opacity(0.7), Theme.pink.opacity(0.7)],
+                                       startPoint: .leading, endPoint: .trailing), lineWidth: 1.5))
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .padding(.horizontal, 20)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: duel.nearby)
+        // Re-advertises under the current @handle (it can change on first run or after sign-out).
+        .onAppear { duel.startDiscovery() }
     }
 }

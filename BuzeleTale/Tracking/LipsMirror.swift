@@ -67,6 +67,13 @@ final class LipsMirrorRenderer {
     private var _active = false
     private var _busy = false
     private weak var _view: LipsMirrorView?
+    private var _onImage: ((CGImage) -> Void)?
+
+    /// Called on the render queue with every rendered close-up (the duel sends it to the opponent).
+    var onImage: ((CGImage) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onImage }
+        set { lock.lock(); _onImage = newValue; lock.unlock() }
+    }
 
     private let renderQueue = DispatchQueue(label: "ro.buzeletale.lipsmirror", qos: .userInitiated)
     private let context: CIContext = {
@@ -118,8 +125,10 @@ final class LipsMirrorRenderer {
             self.lock.lock()
             self._busy = false
             let view = self._view
+            let onImage = self._onImage
             self.lock.unlock()
             guard let image else { return }
+            onImage?(image)
             DispatchQueue.main.async { view?.show(image) }
         }
     }

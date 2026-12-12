@@ -62,6 +62,7 @@ struct PlayerProfileScreen: View {
     let playerId: String
 
     @Environment(PlayerState.self) private var state
+    @EnvironmentObject private var duel: DuelSession
     @State private var toast: String?
 
     /// Leaderboard handles that are not in the catalog still get a believable profile.
@@ -99,13 +100,14 @@ struct PlayerProfileScreen: View {
                         .buttonStyle(HomeCardPressStyle())
                         .sensoryFeedback(.success, trigger: following)
 
-                        NavigationLink(value: Route.track(Catalog.featured.id)) {
-                            Text("Provoacă")
+                        Button { duel.openChallenge() } label: {
+                            Label("Provoacă", systemImage: "bolt.fill")
                                 .font(Theme.body(17, weight: .black))
-                                .foregroundStyle(Theme.textPrimary)
+                                .foregroundStyle(.black)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 50)
-                                .overlay(Capsule().stroke(Theme.surfaceHigh, lineWidth: 1.5))
+                                .background(Capsule().fill(Theme.cyan)
+                                    .shadow(color: Theme.cyan.opacity(0.5), radius: 14))
                         }
                         .buttonStyle(HomeCardPressStyle())
                     }

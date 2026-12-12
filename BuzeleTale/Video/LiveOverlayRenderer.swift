@@ -14,6 +14,8 @@ import QuartzCore
 /// Use from one serial queue only.
 final class LiveOverlayRenderer {
     let composer: OverlayComposer
+    /// Battle: the opponent's half, drawn under mine (my composer holds the end card).
+    let rival: OverlayComposer?
 
     private let queue: MTLCommandQueue
     private let textureCache: CVMetalTextureCache
@@ -21,11 +23,12 @@ final class LiveOverlayRenderer {
     private var renderer: CARenderer?
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
-    init?(composer: OverlayComposer) {
+    init?(composer: OverlayComposer, rival: OverlayComposer? = nil) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess, let cache else { return nil }
         self.composer = composer
+        self.rival = rival
         self.queue = queue
         self.textureCache = cache
 
@@ -33,6 +36,10 @@ final class LiveOverlayRenderer {
         CATransaction.setDisableActions(true)
         container.frame = CGRect(origin: .zero, size: OverlayComposer.canvas)
         container.sublayerTransform = CATransform3DMakeScale(1, -1, 1)
+        if let rival {
+            rival.root.frame = container.bounds
+            container.addSublayer(rival.root)
+        }
         composer.root.frame = container.bounds
         container.addSublayer(composer.root)
         CATransaction.commit()

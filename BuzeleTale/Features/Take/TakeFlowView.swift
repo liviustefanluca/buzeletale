@@ -4,12 +4,23 @@ import UIKit
 /// Full-screen take flow: calibration, countdown, live take, results and share.
 struct TakeFlowView: View {
     private let onClose: () -> Void
+    private let duel: DuelSession?
     @StateObject private var vm: TakeViewModel
     @State private var closed = false
 
-    init(song: Song, mode: TakeMode, onClose: @escaping () -> Void) {
+    init(song: Song, mode: TakeMode, duel: DuelSession? = nil, onClose: @escaping () -> Void) {
         self.onClose = onClose
-        _vm = StateObject(wrappedValue: TakeViewModel(song: song, mode: mode))
+        self.duel = duel
+        _vm = StateObject(wrappedValue: TakeViewModel(song: song, mode: mode, duel: duel))
+    }
+
+    /// Battle: once calibrated, my camera shrinks to the bottom half and the opponent fills the top.
+    private var split: Bool {
+        guard vm.isBattle else { return false }
+        switch vm.phase {
+        case .waitingForRival, .live, .finishing: return true
+        default: return false
+        }
     }
 
     var body: some View {
@@ -17,8 +28,14 @@ struct TakeFlowView: View {
             Theme.background.ignoresSafeArea()
 
             if vm.showsCamera {
-                CameraPreview(tracker: vm.tracker)
-                    .ignoresSafeArea()
+                GeometryReader { geo in
+                    CameraPreview(tracker: vm.tracker)
+                        .frame(width: geo.size.width, height: split ? geo.size.height / 2 : geo.size.height)
+                        .clipped()
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+                .ignoresSafeArea()
+                .animation(.spring(response: 0.7, dampingFraction: 0.86), value: split)
             }
 
             content
@@ -28,11 +45,11 @@ struct TakeFlowView: View {
         .persistentSystemOverlays(.hidden)
         .onAppear { vm.start() }
         .onDisappear { vm.tearDown() }
-        .alert("Ieși? Dubla se pierde.", isPresented: $vm.showExitConfirm) {
+        .alert(vm.isBattle ? "Ieși din duel?" : "Ieși? Dubla se pierde.", isPresented: $vm.showExitConfirm) {
             Button("Ieși", role: .destructive) { close() }
             Button("Rămân", role: .cancel) {}
         } message: {
-            Text("Ai o singură dublă, ca pe scenă.")
+            Text(vm.isBattle ? "Adversarul câștigă la masa verde." : "Ai o singură dublă, ca pe scenă.")
         }
     }
 
@@ -46,15 +63,29 @@ struct TakeFlowView: View {
                             progress: vm.calibrationProgress,
                             faceVisible: vm.faceVisible,
                             onExit: requestExit)
+        case .waitingForRival:
+            if let duel { BattleOverlayView(vm: vm, duel: duel, onExit: requestExit) }
         case .live:
-            LiveOverlayView(vm: vm, onExit: requestExit)
+            if let duel {
+                BattleOverlayView(vm: vm, duel: duel, onExit: requestExit)
+            } else {
+                LiveOverlayView(vm: vm, onExit: requestExit)
+            }
         case .finishing:
             ZStack {
-                LiveOverlayView(vm: vm, onExit: nil)
+                if let duel {
+                    BattleOverlayView(vm: vm, duel: duel, onExit: nil)
+                } else {
+                    LiveOverlayView(vm: vm, onExit: nil)
+                }
                 FinishingBadge()
             }
         case .results:
-            TakeResultsView(vm: vm, onDone: close)
+            if let duel {
+                BattleResultsView(vm: vm, duel: duel, onDone: close)
+            } else {
+                TakeResultsView(vm: vm, onDone: close)
+            }
         case .referenceSaved:
             ReferenceSavedView(vm: vm, onDone: close)
         case .failed(let message):
@@ -63,7 +94,7 @@ struct TakeFlowView: View {
     }
 
     private func requestExit() {
-        if vm.phase == .live {
+        if vm.phase == .live || vm.phase == .waitingForRival {
             vm.showExitConfirm = true
         } else {
             close()
