@@ -505,7 +505,7 @@ struct KaraokeView: View {
 
 /// One lyric word.
 /// While it is sung, only the letter OUTLINES sweep in (cyan), so the fill stays free for the verdict.
-/// The verdict colors the whole word at once with a pop, in neon: PERFECT pink with stars around it,
+/// The verdict colors the whole word at once with a pop and a soft glow: PERFECT pink with stars around it,
 /// BUN green, RATAT red.
 struct KaraokeWord: View {
     let word: LyricWord
@@ -516,14 +516,13 @@ struct KaraokeWord: View {
 
     static let fontSize: CGFloat = 36
     static let outlineWidth: CGFloat = 1.8
-    /// Neon verdict colors (the video export uses the same values in OverlayPalette).
-    static let neonPink = Color(hex: "#FF3EC8")
-    static let neonGreen = Color(hex: "#39FF14")
-    static let neonRed = Color(hex: "#FF2240")
+    /// Verdict colors, soft neon (the video export uses the same values in OverlayPalette).
+    static let neonPink = Color(hex: "#FF6EC7")
+    static let neonGreen = Color(hex: "#6FE38A")
+    static let neonRed = Color(hex: "#F2545F")
 
     var body: some View {
         let progress = sweepProgress
-        let active = t >= word.start && t < word.end && judgement == nil
         let age = judgedAt.map { max(0, t - $0) }
         let pop: CGFloat = age.map { a in a < 0.32 ? 1 + 0.3 * CGFloat(sin(.pi * a / 0.32)) : 1 } ?? 1
 
@@ -548,11 +547,9 @@ struct KaraokeWord: View {
                         .allowsHitTesting(false)
                 }
             }
-            // Neon: a tight glow plus a wide one in the same color.
-            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 4)
-            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 12)
-            .scaleEffect((active ? 1.08 : 1) * pop, anchor: .bottom)
-            .animation(.spring(response: 0.2, dampingFraction: 0.6), value: active)
+            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 7)
+            // Same size while sung; only the verdict pops.
+            .scaleEffect(pop, anchor: .bottom)
             .onChange(of: judgement) { old, new in
                 if old == nil, new != nil { judgedAt = t }
             }
@@ -590,11 +587,9 @@ struct KaraokeWord: View {
 
     private var outlineColor: Color {
         switch judgement {
-        // A pale core edge, like the bright tube of a neon sign.
+        // A thin dark edge keeps the colored word readable.
         case nil: return Theme.cyan
-        case .perfect: return Color(hex: "#FFC2EF")
-        case .good: return Color(hex: "#CCFFC0")
-        case .miss: return Color(hex: "#FFC0C8")
+        case .perfect, .good, .miss: return .black
         }
     }
 
@@ -609,7 +604,7 @@ struct KaraokeWord: View {
 
     private var outlineOpacity: Double {
         guard judgement != nil else { return 1 }
-        return 0.55
+        return 0.3
     }
 
     private func glowOpacity(progress: CGFloat, age: TimeInterval?) -> Double {
@@ -617,9 +612,9 @@ struct KaraokeWord: View {
         case nil: return progress > 0 ? 0.45 : 0
         case .perfect:
             let flash = age.map { max(0, 1 - $0 / 0.6) } ?? 0
-            return 0.8 + 0.2 * flash
-        case .good: return 0.7
-        case .miss: return 0.6
+            return 0.45 + 0.35 * flash
+        case .good: return 0.35
+        case .miss: return 0.25
         }
     }
 

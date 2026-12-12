@@ -19,10 +19,10 @@ enum OverlayPalette {
     static let lime = hex("#C6FF3D")
     static let cyan = hex("#3DE0FF")
     static let miss = hex("#FF5A36")
-    /// Neon lyric verdict colors (same values as KaraokeWord in the live view).
-    static let neonPink = hex("#FF3EC8")
-    static let neonGreen = hex("#39FF14")
-    static let neonRed = hex("#FF2240")
+    /// Lyric verdict colors, soft neon (same values as KaraokeWord in the live view).
+    static let neonPink = hex("#FF6EC7")
+    static let neonGreen = hex("#6FE38A")
+    static let neonRed = hex("#F2545F")
     /// Unjudged lyric fill.
     static let lyricWhite = CGColor(red: 1, green: 1, blue: 1, alpha: 0.92)
     static let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
@@ -523,7 +523,7 @@ struct OverlayBuilder {
 
     /// One lyric word, matching the live view:
     /// - while it is sung only the letter OUTLINES sweep in (cyan); the fill stays white,
-    /// - the verdict colors the whole word at once with a pop, in neon with a glow:
+    /// - the verdict colors the whole word at once with a pop and a soft glow:
     ///   PERFECT pink with stars around it, BUN green, RATAT red.
     /// Colors sit on plain layers masked by text so they can be keyframed reliably.
     private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect, result: WordResult?) -> CALayer {
@@ -561,10 +561,8 @@ struct OverlayBuilder {
         if let decided, let judgement {
             let edge: CGColor
             switch judgement {
-            // A pale core edge, like the bright tube of a neon sign.
-            case .perfect: edge = OverlayPalette.hex("#FFC2EF", alpha: 0.55)
-            case .good: edge = OverlayPalette.hex("#CCFFC0", alpha: 0.55)
-            case .miss: edge = OverlayPalette.hex("#FFC0C8", alpha: 0.55)
+            // A thin dark edge keeps the colored word readable.
+            case .perfect, .good, .miss: edge = OverlayPalette.shade(0.3)
             }
             outline.add(OverlayAnim.keyframes("backgroundColor",
                                               [(decided - 0.001, OverlayPalette.cyan), (decided, edge)]),
@@ -599,9 +597,9 @@ struct OverlayBuilder {
         if let decided, let judgement {
             let (color, strength): (CGColor, Double)
             switch judgement {
-            case .perfect: (color, strength) = (OverlayPalette.neonPink, 1.0)
-            case .good: (color, strength) = (OverlayPalette.neonGreen, 0.85)
-            case .miss: (color, strength) = (OverlayPalette.neonRed, 0.75)
+            case .perfect: (color, strength) = (OverlayPalette.neonPink, 0.6)
+            case .good: (color, strength) = (OverlayPalette.neonGreen, 0.45)
+            case .miss: (color, strength) = (OverlayPalette.neonRed, 0.35)
             }
             glow.append((decided - 0.001, 0.5))
             glow.append((decided, strength))
