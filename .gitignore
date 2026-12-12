@@ -7,3 +7,6 @@ xcuserdata/
 *.xcworkspace/xcuserdata/
 tools/.venv/
 tools/out/
+
+# Licensed label audio: event use only (HACKSTAGE Art. 9.1), never commit
+BuzeleTale/Resources/Songs/Licensed/

@@ -330,7 +330,13 @@ struct CountdownView: View {
                         .tracking(2)
                         .foregroundStyle(Theme.cyan)
                         .shadow(color: Theme.cyan.opacity(0.8), radius: 12)
-                    if remaining <= 3 {
+                    if remaining > 3 {
+                        Text("Începem în \(Int(remaining.rounded(.up)))")
+                            .font(Theme.body(22, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.top, 10)
+                    } else {
                         let n = Int(remaining.rounded(.up))
                         let frac = remaining - floor(remaining)
                         Text("\(n)")

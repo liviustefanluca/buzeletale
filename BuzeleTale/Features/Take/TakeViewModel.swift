@@ -60,7 +60,7 @@ final class TakeViewModel: ObservableObject {
     // Timing constants (seconds).
     static let calibrationSeconds: TimeInterval = 3
     static let countdownSeconds: TimeInterval = 3
-    static let tailSeconds: TimeInterval = 2.5
+    static let resultsMusicVolume: Float = 0.3
     static let scheduleDelay: TimeInterval = 0.25
     static let ingestLeadIn: TimeInterval = 0.3
     static let faceLostAfter: TimeInterval = 0.5
@@ -133,8 +133,8 @@ final class TakeViewModel: ObservableObject {
         self.song = song
         self.mode = mode
         self.takeLines = song.takeLines
-        self.leadIn = max(0, song.takeStart - TakeViewModel.countdownSeconds)
-        self.tailEnd = song.takeEnd + TakeViewModel.tailSeconds
+        self.leadIn = max(0, song.takeStart - max(TakeViewModel.countdownSeconds, song.prepSeconds))
+        self.tailEnd = song.takeEnd + song.tailSeconds
         self.sink = FrameSink(clock: clock)
         self.tracker = Services.makeTracker()
 
@@ -263,7 +263,7 @@ final class TakeViewModel: ObservableObject {
         }
 
         if let player, player.duration > 0 {
-            tailEnd = min(song.takeEnd + Self.tailSeconds, max(song.takeEnd, player.duration))
+            tailEnd = min(song.takeEnd + song.tailSeconds, max(song.takeEnd, player.duration))
         }
         phase = .calibrating
     }
@@ -348,7 +348,7 @@ final class TakeViewModel: ObservableObject {
             do {
                 try rec.start(outputURL: url)
                 recorder = rec
-                let lo = leadIn + 0.5
+                let lo = max(leadIn + 0.5, song.takeStart - 2.0)  // clip starts on the last 2 s of the countdown
                 sink.arm(recorder: rec, window: lo...max(lo, tailEnd))
             } catch {
                 recordingStartError = "Clipul nu s-a putut înregistra: \(error.localizedDescription)"
@@ -465,13 +465,10 @@ final class TakeViewModel: ObservableObject {
         }
     }
 
+    /// Duck the song under the results screen instead of stopping it; tearDown() stops it.
     private func fadeOutAudio() {
         guard let p = player else { return }
-        p.setVolume(0, fadeDuration: 0.4)
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            p.stop()
-        }
+        p.setVolume(Self.resultsMusicVolume, fadeDuration: 1.2)
     }
 
     private func buildLog() -> TakeLog {

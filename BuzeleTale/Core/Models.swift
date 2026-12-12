@@ -35,6 +35,10 @@ struct Song: Codable, Hashable, Identifiable {
     var takeEnd: TimeInterval
     /// Hex color used for this song's cover tile, for example "#FF2D6F".
     var coverHex: String = "#FF2D6F"
+    /// Seconds of music before takeStart: the "get ready" screen, with a 3-2-1 at the end.
+    var prepSeconds: TimeInterval = 3
+    /// Seconds of music after takeEnd before the music ducks under the results screen (the video's end card sits here).
+    var tailSeconds: TimeInterval = 2.5
 
     var allWords: [LyricWord] { lines.flatMap(\.words) }
     /// Words whose start falls inside the take section.

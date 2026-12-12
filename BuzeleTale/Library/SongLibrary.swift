@@ -23,6 +23,8 @@ struct SongManifest: Codable, Hashable {
     var takeStart: TimeInterval?
     var takeEnd: TimeInterval?
     var coverHex: String?
+    var prepSeconds: TimeInterval?
+    var tailSeconds: TimeInterval?
 }
 
 /// Bundled songs (`song-*.json` in the app bundle) plus songs the team drops into the app's
@@ -135,7 +137,9 @@ final class SongLibrary: SongLibraryProviding {
                     lines: doc.lines,
                     takeStart: takeStart,
                     takeEnd: takeEnd,
-                    coverHex: manifest.coverHex ?? coverHex(for: manifest.id))
+                    coverHex: manifest.coverHex ?? coverHex(for: manifest.id),
+                    prepSeconds: manifest.prepSeconds ?? 3,
+                    tailSeconds: manifest.tailSeconds ?? 2.5)
     }
 
     /// Finds manifests and bare audio+LRC pairs under Documents (at most 4 levels deep).
@@ -174,7 +178,8 @@ final class SongLibrary: SongLibraryProviding {
             guard songs[id] == nil else { continue }
             let manifest = SongManifest(id: id, title: nil, artist: nil, audio: audio.lastPathComponent,
                                         vocal: vocal?.lastPathComponent, lrc: lrc.lastPathComponent,
-                                        takeStart: nil, takeEnd: nil, coverHex: nil)
+                                        takeStart: nil, takeEnd: nil, coverHex: nil,
+                                        prepSeconds: nil, tailSeconds: nil)
             if var s = makeSong(manifest: manifest, audio: audio, vocal: vocal, lrc: lrc) {
                 if s.title == id { s.title = name }
                 songs[id] = s
