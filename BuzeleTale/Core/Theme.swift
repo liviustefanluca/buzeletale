@@ -9,6 +9,10 @@ enum Theme {
     static let lime = Color(hex: "#C6FF3D")     // BUN, positive
     static let cyan = Color(hex: "#3DE0FF")     // ghost, info
     static let miss = Color(hex: "#FF5A36")     // RATAT
+    /// Verdict ladder: PERFECT green, BUN yellow-green, APROAPE yellow-orange, RATAT orange-red (miss).
+    static let perfectGreen = Color(hex: "#3EE07F")
+    static let goodYellowGreen = Color(hex: "#C7E84A")
+    static let almostYellowOrange = Color(hex: "#FFB43A")
     static let textPrimary = Color.white
     static let textSecondary = Color(white: 0.65)
 
@@ -17,8 +21,9 @@ enum Theme {
 
     static func color(for judgement: Judgement) -> Color {
         switch judgement {
-        case .perfect: return pink
-        case .good: return lime
+        case .perfect: return perfectGreen
+        case .good: return goodYellowGreen
+        case .almost: return almostYellowOrange
         case .miss: return miss
         }
     }

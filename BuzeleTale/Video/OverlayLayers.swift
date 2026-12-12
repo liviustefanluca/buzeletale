@@ -19,11 +19,10 @@ enum OverlayPalette {
     static let lime = hex("#C6FF3D")
     static let cyan = hex("#3DE0FF")
     static let miss = hex("#FF5A36")
-    /// Lyric verdict colors, soft neon (same values as KaraokeWord in the live view).
-    static let neonPink = hex("#FF6EC7")
-    static let neonGreen = hex("#6FE38A")
-    /// RATAT lyric: flat stone grey.
-    static let stone = hex("#8C8780")
+    /// Verdict ladder, same values as Theme: PERFECT green, BUN yellow-green, APROAPE yellow-orange, RATAT orange-red.
+    static let perfectGreen = hex("#3EE07F")
+    static let goodYellowGreen = hex("#C7E84A")
+    static let almostYellowOrange = hex("#FFB43A")
     /// Unjudged lyric fill.
     static let lyricWhite = CGColor(red: 1, green: 1, blue: 1, alpha: 0.92)
     static let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
@@ -39,8 +38,9 @@ enum OverlayPalette {
 
     static func color(for judgement: Judgement) -> CGColor {
         switch judgement {
-        case .perfect: return pink
-        case .good: return lime
+        case .perfect: return perfectGreen
+        case .good: return goodYellowGreen
+        case .almost: return almostYellowOrange
         case .miss: return miss
         }
     }
@@ -524,8 +524,8 @@ struct OverlayBuilder {
 
     /// One lyric word, matching the live view:
     /// - while it is sung only the letter OUTLINES sweep in (cyan); the fill stays white,
-    /// - the verdict colors the whole word at once: PERFECT pink with a big pop, a soft glow and stars,
-    ///   BUN green with a small pop, RATAT stone grey with no pop and no glow.
+    /// - the verdict colors the whole word at once (OverlayPalette.color(for:)): PERFECT green with a big pop,
+    ///   a soft glow and sparkles, BUN yellow-green with a small pop, APROAPE yellow-orange, RATAT orange-red.
     /// Colors sit on plain layers masked by text so they can be keyframed reliably.
     private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect, result: WordResult?) -> CALayer {
         let root = CALayer()
@@ -563,7 +563,7 @@ struct OverlayBuilder {
             let edge: CGColor
             switch judgement {
             // A thin dark edge keeps the colored word readable.
-            case .perfect, .good, .miss: edge = OverlayPalette.shade(0.3)
+            case .perfect, .good, .almost, .miss: edge = OverlayPalette.shade(0.3)
             }
             outline.add(OverlayAnim.keyframes("backgroundColor",
                                               [(decided - 0.001, OverlayPalette.cyan), (decided, edge)]),
@@ -578,12 +578,7 @@ struct OverlayBuilder {
         fill.backgroundColor = OverlayPalette.lyricWhite
         fill.mask = textMask(text, frame: bounds)
         if let decided, let judgement {
-            let color: CGColor
-            switch judgement {
-            case .perfect: color = OverlayPalette.neonPink
-            case .good: color = OverlayPalette.neonGreen
-            case .miss: color = OverlayPalette.stone
-            }
+            let color = OverlayPalette.color(for: judgement)
             fill.add(OverlayAnim.keyframes("backgroundColor",
                                            [(decided - 0.001, OverlayPalette.lyricWhite), (decided, color)]),
                      forKey: "color")
@@ -596,11 +591,13 @@ struct OverlayBuilder {
         root.shadowColor = OverlayPalette.cyan
         var glow: [(TimeInterval, Any)] = [(start, 0.0), (start + 0.08, 0.5)]
         if let decided, let judgement {
-            let (color, strength): (CGColor, Double)
+            let color = OverlayPalette.color(for: judgement)
+            let strength: Double
             switch judgement {
-            case .perfect: (color, strength) = (OverlayPalette.neonPink, 0.6)
-            case .good: (color, strength) = (OverlayPalette.neonGreen, 0.45)
-            case .miss: (color, strength) = (OverlayPalette.clear, 0)
+            case .perfect: strength = 0.6
+            case .good: strength = 0.45
+            case .almost: strength = 0.3
+            case .miss: strength = 0.2
             }
             glow.append((decided - 0.001, 0.5))
             glow.append((decided, strength))
@@ -635,7 +632,7 @@ struct OverlayBuilder {
     /// Sparkle burst around a PERFECT word, then three stars that keep twinkling while the line shows.
     private func sparkles(seed: Int, bounds: CGRect, at decided: TimeInterval) -> [CALayer] {
         var rng = SeededRandom(seed: UInt64(truncatingIfNeeded: seed &* 7919 &+ 17))
-        let colors = [OverlayPalette.white, OverlayPalette.neonPink]
+        let colors = [OverlayPalette.white, OverlayPalette.perfectGreen]
         var stars: [CALayer] = []
         for i in 0..<7 {
             let p = CGPoint(x: bounds.width * (-0.05 + 1.1 * CGFloat(rng.next())),

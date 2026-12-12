@@ -49,6 +49,7 @@ final class TakeViewModel: ObservableObject {
     struct Counts: Equatable {
         var perfect = 0
         var good = 0
+        var almost = 0
         var miss = 0
     }
 
@@ -481,6 +482,7 @@ final class TakeViewModel: ObservableObject {
             switch w.judgement {
             case .perfect: c.perfect += 1
             case .good: c.good += 1
+            case .almost: c.almost += 1
             case .miss: c.miss += 1
             }
         }

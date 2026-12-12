@@ -38,8 +38,8 @@ for e in entries.sorted(by: { $0.date < $1.date }) {
     let r = scorer.results
     let c = Dictionary(grouping: r, by: \.judgement).mapValues(\.count)
     let avg = { (k: KeyPath<WordResult, Double>) in r.map { $0[keyPath: k] }.reduce(0, +) / Double(max(1, r.count)) }
-    print(String(format: "take %.0f  phone-score %d  replay %d  P%d B%d R%d  T%.2f E%.2f S%.2f",
+    print(String(format: "take %.0f  phone-score %d  replay %d  P%d B%d A%d R%d  T%.2f E%.2f S%.2f",
                  e.date.timeIntervalSinceReferenceDate, e.score, scorer.state.score,
-                 c[.perfect] ?? 0, c[.good] ?? 0, c[.miss] ?? 0, avg(\.timing), avg(\.energy), avg(\.shape)))
+                 c[.perfect] ?? 0, c[.good] ?? 0, c[.almost] ?? 0, c[.miss] ?? 0, avg(\.timing), avg(\.energy), avg(\.shape)))
     if args.count > 6 { for x in r { print("   \(texts[x.wordId] ?? "?") \(x.judgement.label) T\(Int(x.timing*100)) E\(Int(x.energy*100)) S\(Int(x.shape*100))") } }
 }

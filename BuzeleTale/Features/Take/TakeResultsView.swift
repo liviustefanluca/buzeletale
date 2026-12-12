@@ -77,6 +77,7 @@ struct TakeResultsView: View {
         HStack(spacing: 12) {
             StatTile(title: Judgement.perfect.label, value: "\(vm.counts.perfect)", color: Theme.color(for: .perfect))
             StatTile(title: Judgement.good.label, value: "\(vm.counts.good)", color: Theme.color(for: .good))
+            StatTile(title: Judgement.almost.label, value: "\(vm.counts.almost)", color: Theme.color(for: .almost))
             StatTile(title: Judgement.miss.label, value: "\(vm.counts.miss)", color: Theme.color(for: .miss))
         }
     }

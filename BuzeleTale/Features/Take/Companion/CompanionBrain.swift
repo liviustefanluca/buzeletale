@@ -78,6 +78,9 @@ final class CompanionBrain: ObservableObject {
         case .good:
             react(.good, at: t)
             say(Lines.good, key: "good", at: t, chance: 0.25)
+        case .almost:
+            // Close enough: a small nod, no speech bubble.
+            react(.good, at: t)
         case .miss:
             react(.miss, at: t)
             say(Lines.miss, key: "miss", at: t, chance: 0.6)

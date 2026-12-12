@@ -20,6 +20,9 @@ final class LipSyncScorer: LipSyncScoring {
         /// Minimum shape score for PERFECT / BUN, so good rhythm alone can't earn them.
         static let perfectShape = 0.78
         static let goodShape = 0.66
+        /// APROAPE: close to BUN but not there.
+        static let almost = 0.45
+        static let almostShape = 0.5
         /// A word is decided once a sample arrives this long after its end.
         static let decideDelay: TimeInterval = 0.25
         /// Onset search window around word.start.
@@ -164,13 +167,15 @@ final class LipSyncScorer: LipSyncScoring {
         let judgement: Judgement
         if wordScore >= Tuning.perfect && shape >= Tuning.perfectShape { judgement = .perfect }
         else if wordScore >= Tuning.good && shape >= Tuning.goodShape { judgement = .good }
+        else if wordScore >= Tuning.almost && shape >= Tuning.almostShape { judgement = .almost }
         else { judgement = .miss }
         state.combo = judgement == .miss ? 0 : state.combo + 1
         state.maxCombo = max(state.maxCombo, state.combo)
         let multiplier = 1 + Double(min(state.combo, 20)) / 10
         let base = Int((wordScore * 100).rounded())
-        // RATAT earns nothing: only words you actually mouthed count.
-        let points = judgement == .miss ? 0 : Int((Double(base) * multiplier).rounded())
+        // RATAT earns nothing: only words you actually mouthed count. APROAPE earns half.
+        let share = judgement == .miss ? 0 : (judgement == .almost ? 0.5 : 1)
+        let points = Int((Double(base) * multiplier * share).rounded())
         state.score += points
 
         if hasSync {

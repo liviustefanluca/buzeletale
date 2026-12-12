@@ -92,7 +92,7 @@ struct CompanionDemoView: View {
         let lt = t - Double(loop) * period
         let base = Double(loop) * period
         let texts = ["Valuri", "mari", "ne", "poartă"]
-        let verdicts: [Judgement] = [.perfect, .good, .perfect, .miss]
+        let verdicts: [Judgement] = [.perfect, .good, .almost, .miss]
         var words: [LyricWord] = []
         var judged: [Int: Judgement] = [:]
         for (i, text) in texts.enumerated() {
@@ -147,6 +147,7 @@ struct CompanionDemoView: View {
         switch j {
         case .perfect: score += 300 + 20 * combo; combo += 1; sync = min(1, sync + 0.08)
         case .good: score += 150 + 10 * combo; combo += 1; sync = min(1, sync + 0.03)
+        case .almost: score += 75 + 5 * combo; combo += 1
         case .miss: combo = 0; sync = max(0, sync - 0.15)
         }
         brain.wordJudged(j, sync: sync, at: t)

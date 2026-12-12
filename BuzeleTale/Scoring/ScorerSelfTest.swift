@@ -172,7 +172,7 @@ enum ScorerSelfTest {
         let mean = r.isEmpty ? 0 : r.map { 0.5 * $0.timing + 0.3 * $0.energy + 0.2 * $0.shape }.reduce(0, +) / Double(r.count)
         return Outcome(name: name, score: scorer.state.score,
                        perfect: r.filter { $0.judgement == .perfect }.count,
-                       good: r.filter { $0.judgement == .good }.count,
+                       good: r.filter { $0.judgement == .good || $0.judgement == .almost }.count,
                        miss: r.filter { $0.judgement == .miss }.count,
                        meanWord: mean)
     }
