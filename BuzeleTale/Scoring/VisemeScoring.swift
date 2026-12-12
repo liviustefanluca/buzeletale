@@ -45,9 +45,81 @@ enum VisemeTuning {
     static let pad: TimeInterval = 0.05
 }
 
+// MARK: - Vowel contrast (anti "bla bla")
+//
+// Absolute thresholds can't tell a real singer from someone flapping "bla bla": a big "bla" clears
+// every vowel threshold. What real lip-sync has is *contrast*: wider on "a" than on "i", rounder on
+// "o/u" than on anything else. We keep running stats of the player's own vowel features in this take
+// and score each vowel by how far it sits on the expected side of the player's own average (z-score).
+// "bla" gives the same mouth for every vowel, so its z-scores hover around 0 and it lands near 0.5.
+
+struct RunningStat {
+    private(set) var n = 0
+    private var mean = 0.0, m2 = 0.0
+    mutating func add(_ x: Double) {
+        n += 1
+        let d = x - mean
+        mean += d / Double(n)
+        m2 += d * (x - mean)
+    }
+    var average: Double { mean }
+    var std: Double { n > 1 ? max(0.04, (m2 / Double(n - 1)).squareRoot()) : 1 }
+    func z(_ x: Double) -> Double { (x - mean) / std }
+}
+
+/// Peak features of the mouth during one vowel.
+struct VowelFeatures {
+    var open: Double
+    var round: Double
+}
+
+final class VowelContrast {
+    var open = RunningStat()
+    var round = RunningStat()
+    /// Vowels needed before contrast scoring kicks in (before that, absolute checks are used).
+    static let warmup = 6
+    /// Steepness of the z → score curve.
+    static let k = 1.6
+
+    var ready: Bool { open.n >= Self.warmup }
+
+    func add(_ f: VowelFeatures) {
+        open.add(f.open)
+        round.add(f.round)
+    }
+
+    /// Score 0...1 for a vowel of class `v` with features `f`.
+    func score(_ v: Viseme, _ f: VowelFeatures) -> Double {
+        let zo = open.z(f.open), zr = round.z(f.round)
+        func sig(_ x: Double) -> Double { 1 / (1 + exp(-Self.k * x)) }
+        switch v {
+        case .open:    return sig(zo - 0.25 * max(0, zr))          // wider than your average, not pursed
+        case .rounded: return sig(zr)                               // rounder than your average
+        case .spread:  return sig(-0.6 * zo - 0.6 * zr)             // narrower and less round than average
+        case .mid:     return sig(-0.8 * zr + 0.2)                  // just not rounded
+        default:       return 0.5
+        }
+    }
+}
+
+func vowelFeatures(_ w: [ScoredSample]) -> VowelFeatures {
+    VowelFeatures(open: Double(w.map(\.open).max() ?? 0),
+                  round: Double(w.map { max($0.v[MouthLane.funnel], $0.v[MouthLane.pucker]) }.max() ?? 0))
+}
+
+extension Viseme {
+    var isVowel: Bool {
+        switch self {
+        case .open, .mid, .spread, .rounded: return true
+        default: return false
+        }
+    }
+}
+
 /// Shape score 0...1 for a word with aligned phones, or nil if the word has none the camera can judge.
 /// `samples` must be sorted by time and normalized (see MouthNormalizer).
-func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample]) -> Double? {
+/// With `contrast`, vowels are scored relative to the player's own vowels so far (and added to the stats).
+func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample], contrast: VowelContrast? = nil) -> Double? {
     guard let phones = word.phones, !phones.isEmpty else { return nil }
     let judged = phones.compactMap { p -> (Viseme, PhoneSpan)? in
         guard let v = Viseme(letter: p.ch) else { return nil }
@@ -55,7 +127,8 @@ func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample]) -> Double? {
     }
     guard !judged.isEmpty else { return nil }
 
-    var best = 0.0
+    // Pick the lag once (best absolute fit), then score with contrast at that lag.
+    var best = 0.0, bestLag = 0.0
     for lag in VisemeTuning.lags {
         var sum = 0.0, wsum = 0.0
         for (v, p) in judged {
@@ -66,9 +139,29 @@ func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample]) -> Double? {
             sum += s * v.weight
             wsum += v.weight
         }
-        if wsum > 0 { best = max(best, sum / wsum) }
+        if wsum > 0, sum / wsum > best { best = sum / wsum; bestLag = lag }
     }
-    return best
+    guard let contrast else { return best }
+
+    var feats: [(Viseme, VowelFeatures?, [ScoredSample])] = []
+    for (v, p) in judged {
+        let a = p.start + bestLag - VisemeTuning.pad
+        let b = max(p.end, p.start + 0.06) + bestLag + VisemeTuning.pad
+        let window = samples.filter { $0.tracked && $0.t >= a && $0.t <= b }
+        feats.append((v, v.isVowel && !window.isEmpty ? vowelFeatures(window) : nil, window))
+    }
+    for case (_, let f?, _) in feats { contrast.add(f) }
+    guard contrast.ready else { return best }
+
+    var sum = 0.0, wsum = 0.0
+    for (v, f, window) in feats {
+        let s: Double
+        if let f { s = contrast.score(v, f) }
+        else { s = window.isEmpty ? 0 : visemeMatch(v, window) }
+        sum += s * v.weight
+        wsum += v.weight
+    }
+    return wsum > 0 ? sum / wsum : best
 }
 
 /// How well the mouth in `w` (one sound's window) matches the viseme, 0...1.

@@ -50,6 +50,7 @@ enum LibraryFiles {
 final class LocalLeaderboard: LeaderboardStoring {
     static let maxEntries = 100
     static let logsKept = 5
+    static let recentLogsKept = 10
 
     private let dir: URL
     private let lock = NSLock()
@@ -94,7 +95,9 @@ final class LocalLeaderboard: LeaderboardStoring {
         list = Self.sorted(list)
         let rank = (list.firstIndex { $0.id == entry.id } ?? list.count - 1) + 1
         if list.count > Self.maxEntries { list.removeLast(list.count - Self.maxEntries) }
-        for i in list.indices where i >= Self.logsKept { list[i].log = nil }
+        // Keep full logs for the top entries (ghost race) and the most recent takes (scoring tuning).
+        let recent = Set(list.sorted { $0.date > $1.date }.prefix(Self.recentLogsKept).map(\.id))
+        for i in list.indices where i >= Self.logsKept && !recent.contains(list[i].id) { list[i].log = nil }
         cache[entry.songId] = list
         LibraryFiles.write(list, to: url(entry.songId))
         return rank

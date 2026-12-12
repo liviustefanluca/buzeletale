@@ -18,8 +18,8 @@ final class LipSyncScorer: LipSyncScoring {
         /// Component weights. Shape carries the most: it is what separates mouthing the words from flapping.
         static let wTiming = 0.30, wEnergy = 0.20, wShape = 0.50
         /// Minimum shape score for PERFECT / BUN, so good rhythm alone can't earn them.
-        static let perfectShape = 0.60
-        static let goodShape = 0.35
+        static let perfectShape = 0.62
+        static let goodShape = 0.45
         /// A word is decided once a sample arrives this long after its end.
         static let decideDelay: TimeInterval = 0.25
         /// Onset search window around word.start.
@@ -57,6 +57,7 @@ final class LipSyncScorer: LipSyncScoring {
     private var currentIndex = 0
     private var lastTickT: TimeInterval = -.infinity
     private var lastT: TimeInterval = -.infinity
+    private let contrast = VowelContrast()
     private var hasSync = false
 
     init(song: Song, loudness: LoudnessCurve, reference: ReferenceTrack?) {
@@ -294,7 +295,7 @@ final class LipSyncScorer: LipSyncScoring {
     // MARK: Shape
 
     private func shapeScore(_ word: LyricWord, _ profile: WordProfile, _ s: [ScoredSample]) -> Double {
-        let viseme = visemeShapeScore(word, s)
+        let viseme = visemeShapeScore(word, s, contrast: contrast)
         if let ref = reference, let score = referenceShape(word, s, ref) {
             return viseme.map { 0.5 * $0 + 0.5 * score } ?? score
         }
