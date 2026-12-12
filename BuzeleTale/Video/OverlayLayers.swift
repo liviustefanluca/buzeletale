@@ -23,6 +23,7 @@ enum OverlayPalette {
     static let perfectGreen = hex("#3EE07F")
     static let goodYellowGreen = hex("#C7E84A")
     static let almostYellowOrange = hex("#FFB43A")
+    static let missMuted = hex("#C9634D")
     /// Unjudged lyric fill.
     static let lyricWhite = CGColor(red: 1, green: 1, blue: 1, alpha: 0.92)
     static let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
@@ -41,7 +42,7 @@ enum OverlayPalette {
         case .perfect: return perfectGreen
         case .good: return goodYellowGreen
         case .almost: return almostYellowOrange
-        case .miss: return miss
+        case .miss: return missMuted
         }
     }
 }
@@ -597,7 +598,7 @@ struct OverlayBuilder {
             case .perfect: strength = 0.6
             case .good: strength = 0.45
             case .almost: strength = 0.3
-            case .miss: strength = 0.2
+            case .miss: strength = 0
             }
             glow.append((decided - 0.001, 0.5))
             glow.append((decided, strength))

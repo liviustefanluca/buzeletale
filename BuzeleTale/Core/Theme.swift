@@ -9,10 +9,12 @@ enum Theme {
     static let lime = Color(hex: "#C6FF3D")     // BUN, positive
     static let cyan = Color(hex: "#3DE0FF")     // ghost, info
     static let miss = Color(hex: "#FF5A36")     // RATAT
-    /// Verdict ladder: PERFECT green, BUN yellow-green, APROAPE yellow-orange, RATAT orange-red (miss).
+    /// Verdict ladder: PERFECT green, BUN yellow-green, APROAPE yellow-orange, RATAT muted orange-red (missMuted).
     static let perfectGreen = Color(hex: "#3EE07F")
     static let goodYellowGreen = Color(hex: "#C7E84A")
     static let almostYellowOrange = Color(hex: "#FFB43A")
+    /// RATAT in the ladder: a muted orange-red that doesn't shout.
+    static let missMuted = Color(hex: "#C9634D")
     static let textPrimary = Color.white
     static let textSecondary = Color(white: 0.65)
 
@@ -24,7 +26,7 @@ enum Theme {
         case .perfect: return perfectGreen
         case .good: return goodYellowGreen
         case .almost: return almostYellowOrange
-        case .miss: return miss
+        case .miss: return missMuted
         }
     }
 }

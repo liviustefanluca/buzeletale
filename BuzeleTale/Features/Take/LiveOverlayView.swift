@@ -616,7 +616,7 @@ struct KaraokeWord: View {
             return 0.45 + 0.35 * flash
         case .good: return 0.35
         case .almost: return 0.2
-        case .miss: return 0.15
+        case .miss: return 0
         }
     }
 
