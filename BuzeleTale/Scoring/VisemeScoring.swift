@@ -28,8 +28,8 @@ enum Viseme {
     /// How much this sound counts in the word's shape score.
     var weight: Double {
         switch self {
-        case .bilabial: return 1.0
-        case .rounded: return 1.2
+        case .bilabial: return 0.6
+        case .rounded: return 1.6
         case .open: return 0.8
         case .spread: return 0.8
         case .mid: return 0.5
@@ -94,7 +94,8 @@ final class VowelContrast {
         func sig(_ x: Double) -> Double { 1 / (1 + exp(-Self.k * x)) }
         switch v {
         case .open:    return sig(zo - 0.25 * max(0, zr))          // wider than your average, not pursed
-        case .rounded: return sig(zr)                               // rounder than your average
+        case .rounded:                                              // really rounded, and rounder than your average
+            return 0.65 * clamp01((f.round - 0.25) / 0.45) + 0.35 * sig(zr)
         case .spread:  return sig(-0.6 * zo - 0.6 * zr)             // narrower and less round than average
         case .mid:     return sig(-0.8 * zr + 0.2)                  // just not rounded
         default:       return 0.5

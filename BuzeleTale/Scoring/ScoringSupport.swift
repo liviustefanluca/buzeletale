@@ -20,7 +20,9 @@ extension FaceSample {
 struct MouthNormalizer {
     var baseline = MouthVector(repeating: 0)
     /// Floors for the running max (opening and jaw 0.25, as per the brief).
-    let floor = MouthVector(0.25, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.25)
+    /// Funnel/pucker floors are high on purpose: real "o/u" rounding peaks around 0.7-0.8 raw, while
+    /// "bla bla" stays near 0.2. A low floor would stretch that tiny range to 1 and reward it.
+    let floor = MouthVector(0.25, 0.12, 0.45, 0.45, 0.12, 0.12, 0.12, 0.25)
     /// Per-sample decay at ~60 Hz: half-life about 23 s.
     let decay: Float = 0.9995
     private(set) var runMax: MouthVector
@@ -115,7 +117,9 @@ struct NormalizedReference {
             base[lane] = s[Int(Double(s.count - 1) * 0.05)]
             top[lane] = s[Int(Double(s.count - 1) * 0.95)]
         }
-        let floor = MouthVector(0.25, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.25)
+        /// Funnel/pucker floors are high on purpose: real "o/u" rounding peaks around 0.7-0.8 raw, while
+    /// "bla bla" stays near 0.2. A low floor would stretch that tiny range to 1 and reward it.
+    let floor = MouthVector(0.25, 0.12, 0.45, 0.45, 0.12, 0.12, 0.12, 0.25)
         let scale = pointwiseMax(top - base, floor)
         let zero = MouthVector(repeating: 0), one = MouthVector(repeating: 1)
         t = tracked.map(\.t)
