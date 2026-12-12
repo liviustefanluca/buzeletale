@@ -64,6 +64,8 @@ final class TakeViewModel: ObservableObject {
     static let resultsMusicVolume: Float = 0.3
     static let scheduleDelay: TimeInterval = 0.25
     static let ingestLeadIn: TimeInterval = 0.3
+    /// The clip's end card starts this long after takeEnd, once the scorer has the final score (takeEnd + 0.5).
+    static let endCardDelay: TimeInterval = 0.5
     static let faceLostAfter: TimeInterval = 0.5
 
     let song: Song
@@ -113,6 +115,7 @@ final class TakeViewModel: ObservableObject {
     private var loudness: LoudnessCurve = .flat
     private var reference: ReferenceTrack?
     private var recorder: TakeRecording?
+    private var ticksSentToVideo = 0
     private var recordingStartError: String?
     private var samples: [FaceSample] = []
     private var neutral: [FaceSample] = []
@@ -316,7 +319,9 @@ final class TakeViewModel: ObservableObject {
             s.t = t
             if t >= leadIn { samples.append(s) }
             if let scorer, !scorerFinished, t >= song.takeStart - Self.ingestLeadIn {
-                apply(scorer.ingest(s))
+                let decided = scorer.ingest(s)
+                apply(decided)
+                sendToVideo(decided)
                 live = scorer.state
                 checkGhost(at: t)
             }
@@ -351,7 +356,10 @@ final class TakeViewModel: ObservableObject {
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("take-\(UUID().uuidString).mp4")
             do {
-                try rec.start(outputURL: url)
+                let overlay = LiveOverlaySpec(song: song, handle: handle,
+                                              endCardSongTime: song.takeEnd + Self.endCardDelay,
+                                              holdFrom: song.takeEnd)
+                try rec.start(outputURL: url, overlay: overlay)
                 recorder = rec
                 let lo = max(leadIn + 0.5, song.takeStart - 2.0)  // clip starts on the last 2 s of the countdown
                 sink.arm(recorder: rec, window: lo...max(lo, tailEnd))
@@ -393,8 +401,26 @@ final class TakeViewModel: ObservableObject {
     private func finishScorer() {
         guard let scorer, !scorerFinished else { return }
         scorerFinished = true
-        apply(scorer.finish(at: song.takeEnd))
+        let decided = scorer.finish(at: song.takeEnd)
+        apply(decided)
         live = scorer.state
+        sendToVideo(decided)
+        // The clip's end card needs the final score now: frames from takeEnd wait for it.
+        if let recorder {
+            let log = buildLog()
+            let rank = Services.leaderboard?.prospectiveRank(songId: song.id, score: log.finalScore)
+            recorder.overlayFinish(log: log, rank: rank)
+        }
+    }
+
+    /// Passes new verdicts, and the score ticks when they changed, to the recorder's burned-in overlay.
+    private func sendToVideo(_ decided: [WordResult]) {
+        guard let recorder, let scorer else { return }
+        let ticks = scorer.ticks
+        let newTicks = ticks.count != ticksSentToVideo
+        guard !decided.isEmpty || newTicks else { return }
+        ticksSentToVideo = ticks.count
+        recorder.overlayUpdate(results: decided, ticks: newTicks ? ticks : nil)
     }
 
     private func apply(_ results: [WordResult]) {
@@ -441,7 +467,7 @@ final class TakeViewModel: ObservableObject {
 
         finishScorer()
 
-        var raw: (url: URL, firstSongTime: TimeInterval)?
+        var raw: RecordedTake?
         var recordError = recordingStartError
         if let rec = recorder {
             recorder = nil
@@ -519,7 +545,7 @@ final class TakeViewModel: ObservableObject {
 
     // MARK: Export and sharing
 
-    private func export(raw: (url: URL, firstSongTime: TimeInterval), log: TakeLog) async {
+    private func export(raw: RecordedTake, log: TakeLog) async {
         exportState = .running
         exportProgress = 0
         guard let exporter = Services.exporter else {
@@ -533,13 +559,23 @@ final class TakeViewModel: ObservableObject {
             let progress = Self.makeProgressHandler { [weak self] p in
                 self?.exportProgress = min(1, max(0, p))
             }
-            let url = try await exporter.export(rawVideo: raw.url,
+            let url: URL
+            if raw.overlayBurnedIn {
+                // The overlay went into the frames during the take: only the song audio is left to add.
+                url = try await exporter.addAudio(toComposedVideo: raw.url,
+                                                  firstSongTime: raw.firstSongTime,
+                                                  song: song,
+                                                  outputURL: out,
+                                                  progress: progress)
+            } else {
+                url = try await exporter.export(rawVideo: raw.url,
                                                 rawVideoFirstSongTime: raw.firstSongTime,
                                                 song: song,
                                                 log: log,
                                                 rank: rank,
                                                 outputURL: out,
                                                 progress: progress)
+            }
             guard !tornDown else { return }
             exportProgress = 1
             submit(videoPath: url.path)

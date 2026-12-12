@@ -4,6 +4,11 @@ import SwiftUI
 struct BuzeleTaleApp: App {
     init() {
         ServiceWiring.wire()
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "liveVideoSelfTest") {
+            Task { await ExporterSelfTest.runLive() }
+        }
+        #endif
     }
 
     var body: some Scene {

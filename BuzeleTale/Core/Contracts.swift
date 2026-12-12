@@ -50,13 +50,38 @@ protocol LoudnessAnalyzing {
 
 // MARK: Video (Video/)
 
+/// What the recorder needs to burn the overlay into the frames while the take runs.
+struct LiveOverlaySpec {
+    var song: Song
+    var handle: String
+    /// Song time when the end card starts. The video runs until `endCardSongTime` + the end card length,
+    /// holding the last camera frame if the recording stops sooner.
+    var endCardSongTime: TimeInterval
+    /// Frames from this song time on wait for `overlayFinish` (the last verdicts and the final score).
+    var holdFrom: TimeInterval
+}
+
+/// A finished recording.
+struct RecordedTake {
+    var url: URL
+    /// Song time of the first frame.
+    var firstSongTime: TimeInterval
+    /// True when the overlay and end card are already in the frames (only the song audio is missing).
+    var overlayBurnedIn: Bool
+}
+
 protocol TakeRecording: AnyObject {
     /// Prepare to write portrait, mirrored, 1080x1920 H.264 video with no audio.
-    func start(outputURL: URL) throws
+    /// With `overlay`, the overlay is drawn into every frame as it is recorded (if the device allows it).
+    func start(outputURL: URL, overlay: LiveOverlaySpec?) throws
     /// Thread-safe; call from the AR delegate queue. `songTime` becomes the frame's presentation time.
     func append(_ pixelBuffer: CVPixelBuffer, songTime: TimeInterval)
-    /// Finish writing. Returns the file and the song time of its first frame.
-    func finish() async throws -> (url: URL, firstSongTime: TimeInterval)
+    /// Thread-safe. New verdicts (in order) and, when they changed, all score ticks so far.
+    func overlayUpdate(results: [WordResult], ticks: [ScoreTick]?)
+    /// Thread-safe. The final score for the end card; releases the frames held from `holdFrom`.
+    func overlayFinish(log: TakeLog, rank: Int?)
+    /// Finish writing.
+    func finish() async throws -> RecordedTake
 }
 
 protocol TakeExporting {
@@ -69,6 +94,14 @@ protocol TakeExporting {
                 rank: Int?,
                 outputURL: URL,
                 progress: @escaping (Double) -> Void) async throws -> URL
+
+    /// Copy a video that already has the overlay burned in (no re-encode) and add the song audio
+    /// for the same span.
+    func addAudio(toComposedVideo video: URL,
+                  firstSongTime: TimeInterval,
+                  song: Song,
+                  outputURL: URL,
+                  progress: @escaping (Double) -> Void) async throws -> URL
 }
 
 // MARK: Library and storage (Library/)

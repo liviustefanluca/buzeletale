@@ -205,8 +205,10 @@ enum OverlayAnim {
 
 // MARK: - Builder
 
+/// Builds the whole overlay at once from a finished take (the fallback export path).
+/// It feeds an OverlayComposer every verdict in order, so it draws exactly what the live recorder burns in.
 struct OverlayBuilder {
-    static let canvas = CGSize(width: 1080, height: 1920)
+    static let canvas = OverlayComposer.canvas
 
     let song: Song
     let log: TakeLog
@@ -218,44 +220,135 @@ struct OverlayBuilder {
     /// Video time when the end card starts.
     let endCardStart: TimeInterval
 
+    func build() -> CALayer {
+        let composer = OverlayComposer(song: song, handle: log.handle, firstSongTime: firstSongTime,
+                                       endCardStart: endCardStart)
+        for result in log.words.sorted(by: { $0.decidedAt < $1.decidedAt }) {
+            composer.add(result)
+        }
+        composer.setTicks(log.ticks)
+        composer.finish(log: log, rank: rank)
+        return composer.root
+    }
+
+    static func appIcon(side: CGFloat) -> CALayer { OverlayComposer.appIcon(side: side) }
+    static func starPath(radius r: CGFloat) -> CGPath { OverlayComposer.starPath(radius: r) }
+}
+
+// MARK: - Composer
+
+/// The overlay as a layer tree that grows while the take runs: the static parts (scrims, wordmark, lyrics)
+/// are built up front, each verdict adds its animations (`add`), the sync meter follows the score ticks
+/// (`setTicks`), and the end card is added once the final score is known (`finish`).
+/// Not thread-safe: use it from one queue, inside a CATransaction.
+final class OverlayComposer {
+    static let canvas = CGSize(width: 1080, height: 1920)
+
+    let song: Song
+    /// Song time of the first video frame.
+    let firstSongTime: TimeInterval
+    /// Video time when the end card starts.
+    let endCardStart: TimeInterval
+    let root: CALayer
+
     private var width: CGFloat { Self.canvas.width }
     private var height: CGFloat { Self.canvas.height }
     private let margin: CGFloat = 60
+    private let handleText: String?
 
-    private func vt(_ songTime: TimeInterval) -> TimeInterval { songTime - firstSongTime }
+    private let live = CALayer()
+    private let hudGroup = CALayer()
+    private let popupGroup = CALayer()
+    private var syncFill: CALayer?
+    private var finished = false
 
-    private var handleText: String? {
-        let trimmed = log.handle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return trimmed.hasPrefix("@") ? trimmed : "@" + trimmed
+    // Score: one text layer per value, each visible from its verdict until the next change.
+    private var scoreRightEdge: CGFloat = 0
+    private var scoreTop: CGFloat = 0
+    private var running = 0
+    private var currentScore: (layer: CALayer, start: TimeInterval)?
+
+    // Combo pill: value after each verdict, visible while >= 2.
+    private var comboPill: CALayer?
+    private var comboSize = CGSize(width: 170, height: 70)
+    private var comboValue: Int?
+    private var comboText: (layer: CALayer, start: TimeInterval)?
+    private var pillFrames: [(TimeInterval, Any)] = [(0, 0.0)]
+    private var pillBumped = false
+
+    // Karaoke word layers by word id.
+    private struct WordParts {
+        let word: LyricWord
+        let root: CALayer
+        let outline: CALayer
+        let fill: CALayer
+        let bounds: CGRect
     }
+    private var words: [Int: WordParts] = [:]
 
-    /// Word results in verdict order.
-    private var results: [WordResult] { log.words.sorted { $0.decidedAt < $1.decidedAt } }
+    private var popupIndex = 0
 
-    func build() -> CALayer {
-        let root = CALayer()
+    init(song: Song, handle: String, firstSongTime: TimeInterval, endCardStart: TimeInterval) {
+        self.song = song
+        self.firstSongTime = firstSongTime
+        self.endCardStart = endCardStart
+        let trimmed = handle.trimmingCharacters(in: .whitespacesAndNewlines)
+        handleText = trimmed.isEmpty ? nil : (trimmed.hasPrefix("@") ? trimmed : "@" + trimmed)
+
+        root = CALayer()
         root.frame = CGRect(origin: .zero, size: Self.canvas)
         root.isGeometryFlipped = true
         root.masksToBounds = true
 
-        let live = CALayer()
         live.frame = root.bounds
         live.addSublayer(scrims())
         live.addSublayer(karaoke())
-        live.addSublayer(hud())
-        live.addSublayer(popups())
+        hudGroup.frame = root.bounds
+        buildHud()
+        live.addSublayer(hudGroup)
+        popupGroup.frame = root.bounds
+        live.addSublayer(popupGroup)
         live.add(OverlayAnim.keyframes("opacity", [(endCardStart, 1.0), (endCardStart + 0.3, 0.0)]), forKey: "endFade")
         root.addSublayer(live)
-
-        root.addSublayer(endCard())
         Self.drawText(in: root)
-        return root
+    }
+
+    private func vt(_ songTime: TimeInterval) -> TimeInterval { songTime - firstSongTime }
+
+    /// Adds one verdict. Call in verdict order (increasing decidedAt).
+    func add(_ result: WordResult) {
+        let t = vt(result.decidedAt)
+        if result.points != 0 { addScore(running + result.points, at: t) }
+        updateCombo(result.combo, at: t)
+        if let parts = words[result.wordId] { applyVerdict(result, to: parts) }
+        addPopup(result, at: t)
+    }
+
+    /// Replaces the sync meter curve with these ticks.
+    func setTicks(_ ticks: [ScoreTick]) {
+        guard let fill = syncFill else { return }
+        let sorted = ticks.sorted { $0.t < $1.t }
+        if sorted.isEmpty {
+            fill.removeAnimation(forKey: "sync")
+            fill.transform = CATransform3DMakeScale(0.001, 1, 1)
+        } else {
+            let frames: [(TimeInterval, Any)] = sorted.map { (vt($0.t), max(0.001, min(1, $0.sync))) }
+            fill.add(OverlayAnim.keyframes("transform.scale.x", frames), forKey: "sync")
+        }
+    }
+
+    /// Adds the end card (final score, rank, call to action). Only the first call counts.
+    func finish(log: TakeLog, rank: Int?) {
+        guard !finished else { return }
+        finished = true
+        let card = endCard(log: log, rank: rank)
+        root.addSublayer(card)
+        Self.drawText(in: card)
     }
 
     /// The overlay tree is never attached to a window, so nothing triggers CATextLayer drawing.
     /// Draw every text layer (masks included) now, so the export renders real glyphs.
-    private static func drawText(in layer: CALayer) {
+    static func drawText(in layer: CALayer) {
         if layer is CATextLayer {
             layer.setNeedsDisplay()
             layer.displayIfNeeded()
@@ -289,11 +382,10 @@ struct OverlayBuilder {
 
     // MARK: HUD (top)
 
-    private func hud() -> CALayer {
-        let group = CALayer()
-        group.frame = CGRect(origin: .zero, size: Self.canvas)
+    private func buildHud() {
+        let group = hudGroup
 
-        // Left column: wordmark, handle, tag.
+        // Left column: wordmark and handle.
         let wordmark = OverlayText.layer(OverlayText.attributed("BUZELETALE", font: OverlayFont.heavy(34),
                                                                 color: OverlayPalette.pink, kern: 5))
         wordmark.frame.origin = CGPoint(x: margin, y: 96)
@@ -312,47 +404,58 @@ struct OverlayBuilder {
         scoreLabel.frame.origin = CGPoint(x: right - scoreLabel.bounds.width, y: 96)
         group.addSublayer(scoreLabel)
 
-        let scoreTop = scoreLabel.frame.maxY - 8
-        var scoreBottom = scoreTop
-        for layer in scoreLayers(rightEdge: right, top: scoreTop) {
-            scoreBottom = max(scoreBottom, layer.frame.maxY)
-            group.addSublayer(layer)
-        }
+        scoreRightEdge = right
+        scoreTop = scoreLabel.frame.maxY - 8
+        let zero = scoreLayer(0)
+        zero.add(OverlayAnim.visible(from: 0, to: nil, fadeIn: 0.01, fadeOut: 0.01), forKey: "window")
+        group.addSublayer(zero)
+        currentScore = (zero, 0)
+        // Every score layer has the same height, so the meter can sit under the first one.
+        let scoreBottom = max(scoreTop, zero.frame.maxY)
 
         let meterTop = scoreBottom + 6
         group.addSublayer(syncMeter(frame: CGRect(x: right - 320, y: meterTop, width: 320, height: 16)))
 
-        group.addSublayer(comboBadge(rightEdge: right, top: meterTop + 34))
-        return group
+        let pill = CALayer()
+        pill.frame = CGRect(x: right - comboSize.width, y: meterTop + 34, width: comboSize.width, height: comboSize.height)
+        pill.cornerRadius = comboSize.height / 2
+        pill.backgroundColor = OverlayPalette.pink
+        pill.opacity = 0
+        pill.add(OverlayAnim.keyframes("opacity", pillFrames), forKey: "visible")
+        group.addSublayer(pill)
+        comboPill = pill
     }
 
-    /// One layer per score value, each visible from its verdict until the next change.
-    private func scoreLayers(rightEdge: CGFloat, top: CGFloat) -> [CALayer] {
-        var changes: [(TimeInterval, Int)] = [(-.greatestFiniteMagnitude, 0)]
-        var running = 0
-        for result in results where result.points != 0 {
-            running += result.points
-            changes.append((vt(result.decidedAt), running))
+    private func scoreLayer(_ value: Int) -> CATextLayer {
+        let text = OverlayText.layer(OverlayText.attributed(OverlayText.score(value), font: OverlayFont.heavy(96),
+                                                            color: OverlayPalette.white))
+        text.anchorPoint = CGPoint(x: 1, y: 0.5)
+        text.frame.origin = CGPoint(x: scoreRightEdge - text.bounds.width, y: scoreTop)
+        text.opacity = 0
+        text.shadowColor = OverlayPalette.pink
+        text.shadowOpacity = 0.6
+        text.shadowRadius = 14
+        text.shadowOffset = .zero
+        return text
+    }
+
+    private func addScore(_ value: Int, at t: TimeInterval) {
+        running = value
+        if let current = currentScore {
+            if t <= 0 {
+                current.layer.removeFromSuperlayer() // replaced before the video starts
+            } else {
+                current.layer.add(OverlayAnim.visible(from: current.start, to: t, fadeIn: 0.01, fadeOut: 0.01),
+                                  forKey: "window")
+            }
         }
-        var layers: [CALayer] = []
-        for (index, change) in changes.enumerated() {
-            let next = index + 1 < changes.count ? changes[index + 1].0 : nil
-            if let next, next <= 0 { continue } // replaced before the video starts
-            let text = OverlayText.layer(OverlayText.attributed(OverlayText.score(change.1), font: OverlayFont.heavy(96),
-                                                                color: OverlayPalette.white))
-            text.anchorPoint = CGPoint(x: 1, y: 0.5)
-            text.frame.origin = CGPoint(x: rightEdge - text.bounds.width, y: top)
-            text.opacity = 0
-            text.shadowColor = OverlayPalette.pink
-            text.shadowOpacity = 0.6
-            text.shadowRadius = 14
-            text.shadowOffset = .zero
-            let from = change.0 <= 0 ? 0 : change.0
-            text.add(OverlayAnim.visible(from: from, to: next, fadeIn: 0.01, fadeOut: 0.01), forKey: "window")
-            if change.0 > 0 { text.add(OverlayAnim.bump(at: change.0, from: 1.18), forKey: "bump") }
-            layers.append(text)
-        }
-        return layers
+        let text = scoreLayer(value)
+        let from = max(0, t)
+        text.add(OverlayAnim.visible(from: from, to: nil, fadeIn: 0.01, fadeOut: 0.01), forKey: "window")
+        if t > 0 { text.add(OverlayAnim.bump(at: t, from: 1.18), forKey: "bump") }
+        hudGroup.addSublayer(text)
+        Self.drawText(in: text)
+        currentScore = (text, from)
     }
 
     private func syncMeter(frame: CGRect) -> CALayer {
@@ -369,54 +472,48 @@ struct OverlayBuilder {
         fill.anchorPoint = CGPoint(x: 0, y: 0.5)
         fill.frame = track.bounds
         fill.cornerRadius = frame.height / 2
-
-        let ticks = log.ticks.sorted { $0.t < $1.t }
-        if ticks.isEmpty {
-            fill.transform = CATransform3DMakeScale(0.001, 1, 1)
-        } else {
-            let frames: [(TimeInterval, Any)] = ticks.map { (vt($0.t), max(0.001, min(1, $0.sync))) }
-            fill.add(OverlayAnim.keyframes("transform.scale.x", frames), forKey: "sync")
-        }
+        fill.transform = CATransform3DMakeScale(0.001, 1, 1)
         track.addSublayer(fill)
+        syncFill = fill
         return track
     }
 
-    private func comboBadge(rightEdge: CGFloat, top: CGFloat) -> CALayer {
-        let size = CGSize(width: 170, height: 70)
-        let pill = CALayer()
-        pill.frame = CGRect(x: rightEdge - size.width, y: top, width: size.width, height: size.height)
-        pill.cornerRadius = size.height / 2
-        pill.backgroundColor = OverlayPalette.pink
-        pill.opacity = 0
+    private func updateCombo(_ combo: Int, at t: TimeInterval) {
+        guard let pill = comboPill, comboValue != combo else { return }
+        comboValue = combo
 
-        // Combo segments: value after each verdict, visible while >= 2.
-        var segments: [(start: TimeInterval, combo: Int)] = []
-        for result in results {
-            let t = vt(result.decidedAt)
-            if segments.last?.combo != result.combo { segments.append((t, result.combo)) }
+        if let previous = comboText {
+            if t <= 0 {
+                previous.layer.removeFromSuperlayer()
+            } else {
+                previous.layer.add(OverlayAnim.visible(from: previous.start, to: t, fadeIn: 0.01, fadeOut: 0.01),
+                                   forKey: "window")
+            }
+            comboText = nil
         }
-        var pillFrames: [(TimeInterval, Any)] = [(0, 0.0)]
-        for (index, segment) in segments.enumerated() {
-            let end = index + 1 < segments.count ? segments[index + 1].start : nil
-            let on = segment.combo >= 2
-            pillFrames.append((max(0, segment.start), pillFrames.last?.1 ?? 0.0))
-            pillFrames.append((max(0, segment.start) + 0.02, on ? 1.0 : 0.0))
-            guard on, end.map({ $0 > 0 }) ?? true else { continue }
-            let text = OverlayText.layer(OverlayText.attributed("x\(segment.combo)", font: OverlayFont.heavy(48),
-                                                                color: OverlayPalette.white, alignment: .center),
-                                         maxWidth: size.width, wrapped: true)
-            text.frame = CGRect(x: 0, y: (size.height - text.bounds.height) / 2, width: size.width,
-                                height: text.bounds.height)
-            text.opacity = 0
-            text.add(OverlayAnim.visible(from: segment.start, to: end, fadeIn: 0.01, fadeOut: 0.01), forKey: "window")
-            if segment.start > 0 { text.add(OverlayAnim.bump(at: segment.start, from: 1.45), forKey: "bump") }
-            pill.addSublayer(text)
-        }
+
+        let on = combo >= 2
+        pillFrames.append((max(0, t), pillFrames.last?.1 ?? 0.0))
+        pillFrames.append((max(0, t) + 0.02, on ? 1.0 : 0.0))
         pill.add(OverlayAnim.keyframes("opacity", pillFrames), forKey: "visible")
-        if let first = segments.first(where: { $0.combo >= 2 }), first.start > 0 {
-            pill.add(OverlayAnim.bump(at: first.start, from: 1.3, duration: 0.25), forKey: "bump")
+        if on, !pillBumped {
+            pillBumped = true
+            if t > 0 { pill.add(OverlayAnim.bump(at: t, from: 1.3, duration: 0.25), forKey: "bump") }
         }
-        return pill
+        guard on else { return }
+
+        let size = comboSize
+        let text = OverlayText.layer(OverlayText.attributed("x\(combo)", font: OverlayFont.heavy(48),
+                                                            color: OverlayPalette.white, alignment: .center),
+                                     maxWidth: size.width, wrapped: true)
+        text.frame = CGRect(x: 0, y: (size.height - text.bounds.height) / 2, width: size.width,
+                            height: text.bounds.height)
+        text.opacity = 0
+        text.add(OverlayAnim.visible(from: t, to: nil, fadeIn: 0.01, fadeOut: 0.01), forKey: "window")
+        if t > 0 { text.add(OverlayAnim.bump(at: t, from: 1.45), forKey: "bump") }
+        pill.addSublayer(text)
+        Self.drawText(in: text)
+        comboText = (text, t)
     }
 
     // MARK: Karaoke (bottom)
@@ -427,7 +524,6 @@ struct OverlayBuilder {
 
         let lines = song.takeLines.sorted { $0.start < $1.start }
         guard !lines.isEmpty else { return group }
-        let resultByWord = Dictionary(log.words.map { ($0.wordId, $0) }, uniquingKeysWith: { _, last in last })
 
         // Visibility windows: [start - 0.3, end + 0.3], trimmed so two lines never overlap.
         var windows: [(show: TimeInterval, hide: TimeInterval)] = []
@@ -484,8 +580,10 @@ struct OverlayBuilder {
                 var x = (width - total) / 2
                 let y = blockTop + CGFloat(rowIndex) * rowHeight + (rowHeight - (row.first?.size.height ?? 0)) / 2
                 for item in row {
-                    container.addSublayer(wordLayer(item.word, text: item.text, frame: CGRect(origin: CGPoint(x: x, y: y), size: item.size),
-                                                    result: resultByWord[item.word.id]))
+                    let parts = wordLayer(item.word, text: item.text,
+                                          frame: CGRect(origin: CGPoint(x: x, y: y), size: item.size))
+                    words[item.word.id] = parts
+                    container.addSublayer(parts.root)
                     x += item.size.width + space
                 }
             }
@@ -507,19 +605,23 @@ struct OverlayBuilder {
         return group
     }
 
+    private func glowFrames(for word: LyricWord) -> [(TimeInterval, Any)] {
+        let start = vt(word.start)
+        return [(start, 0.0), (start + 0.08, 0.5)]
+    }
+
     /// One lyric word, matching the live view:
     /// - while it is sung only the letter OUTLINES sweep in (cyan); the fill stays white,
-    /// - the verdict colors the whole word at once (OverlayPalette.color(for:)): PERFECT green with a big pop,
-    ///   a soft glow and sparkles, BUN yellow-green with a small pop, APROAPE yellow-orange, RATAT orange-red.
+    /// - the verdict (applyVerdict) colors the whole word at once (OverlayPalette.color(for:)): PERFECT green
+    ///   with a big pop, a soft glow and sparkles, BUN yellow-green with a small pop, APROAPE yellow-orange,
+    ///   RATAT orange-red.
     /// Colors sit on plain layers masked by text so they can be keyframed reliably.
-    private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect, result: WordResult?) -> CALayer {
+    private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect) -> WordParts {
         let root = CALayer()
         root.frame = frame
         let bounds = root.bounds
         let start = vt(word.start)
         let end = max(vt(word.end), start + 0.05)
-        let decided = result.map { max(vt($0.decidedAt), start + 0.06) }
-        let judgement = result?.judgement
 
         // Outline: stroke-only text, padded so the stroke is not clipped, revealed by a growing sweep mask.
         let pad: CGFloat = 10
@@ -544,16 +646,6 @@ struct OverlayBuilder {
         outline.frame = CGRect(origin: .zero, size: padded.size)
         outline.backgroundColor = OverlayPalette.cyan
         outline.mask = textMask(stroke, frame: CGRect(x: pad, y: pad, width: bounds.width, height: bounds.height))
-        if let decided, let judgement {
-            let edge: CGColor
-            switch judgement {
-            // A thin dark edge keeps the colored word readable.
-            case .perfect, .good, .almost, .miss: edge = OverlayPalette.shade(0.3)
-            }
-            outline.add(OverlayAnim.keyframes("backgroundColor",
-                                              [(decided - 0.001, OverlayPalette.cyan), (decided, edge)]),
-                        forKey: "edge")
-        }
         sweep.addSublayer(outline)
         root.addSublayer(sweep)
 
@@ -562,48 +654,56 @@ struct OverlayBuilder {
         fill.frame = bounds
         fill.backgroundColor = OverlayPalette.lyricWhite
         fill.mask = textMask(text, frame: bounds)
-        if let decided, let judgement {
-            let color = OverlayPalette.color(for: judgement)
-            fill.add(OverlayAnim.keyframes("backgroundColor",
-                                           [(decided - 0.001, OverlayPalette.lyricWhite), (decided, color)]),
-                     forKey: "color")
-        }
         root.addSublayer(fill)
 
         // Glow: cyan while sung, then the neon verdict color.
         root.shadowOffset = .zero
         root.shadowRadius = 16
         root.shadowColor = OverlayPalette.cyan
-        var glow: [(TimeInterval, Any)] = [(start, 0.0), (start + 0.08, 0.5)]
-        if let decided, let judgement {
-            let color = OverlayPalette.color(for: judgement)
-            let strength: Double
-            switch judgement {
-            case .perfect: strength = 0.6
-            case .good: strength = 0.45
-            case .almost: strength = 0.3
-            case .miss: strength = 0
-            }
-            glow.append((decided - 0.001, 0.5))
-            glow.append((decided, strength))
-            root.add(OverlayAnim.keyframes("shadowColor", [(decided - 0.001, OverlayPalette.cyan), (decided, color)]),
-                     forKey: "glowColor")
-        }
-        root.add(OverlayAnim.keyframes("shadowOpacity", glow), forKey: "glow")
+        root.add(OverlayAnim.keyframes("shadowOpacity", glowFrames(for: word)), forKey: "glow")
 
-        guard let decided, let judgement else { return root }
+        return WordParts(word: word, root: root, outline: outline, fill: fill, bounds: bounds)
+    }
+
+    private func applyVerdict(_ result: WordResult, to parts: WordParts) {
+        let start = vt(parts.word.start)
+        let decided = max(vt(result.decidedAt), start + 0.06)
+        let judgement = result.judgement
+        let color = OverlayPalette.color(for: judgement)
+
+        // A thin dark edge keeps the colored word readable.
+        parts.outline.add(OverlayAnim.keyframes("backgroundColor",
+                                                [(decided - 0.001, OverlayPalette.cyan), (decided, OverlayPalette.shade(0.3))]),
+                          forKey: "edge")
+        parts.fill.add(OverlayAnim.keyframes("backgroundColor",
+                                             [(decided - 0.001, OverlayPalette.lyricWhite), (decided, color)]),
+                       forKey: "color")
+
+        let strength: Double
+        switch judgement {
+        case .perfect: strength = 0.6
+        case .good: strength = 0.45
+        case .almost: strength = 0.3
+        case .miss: strength = 0
+        }
+        var glow = glowFrames(for: parts.word)
+        glow.append((decided - 0.001, 0.5))
+        glow.append((decided, strength))
+        parts.root.add(OverlayAnim.keyframes("shadowColor", [(decided - 0.001, OverlayPalette.cyan), (decided, color)]),
+                       forKey: "glowColor")
+        parts.root.add(OverlayAnim.keyframes("shadowOpacity", glow), forKey: "glow")
 
         // Pop on the verdict: big for PERFECT, small for BUN, none for RATAT.
         let swell: Double = judgement == .perfect ? 1.32 : (judgement == .good ? 1.1 : 1.0)
         if swell > 1 {
-            root.add(OverlayAnim.keyframes("transform.scale", [(decided, 1.0), (decided + 0.11, swell), (decided + 0.32, 1.0)]),
-                     forKey: "pop")
+            parts.root.add(OverlayAnim.keyframes("transform.scale",
+                                                 [(decided, 1.0), (decided + 0.11, swell), (decided + 0.32, 1.0)]),
+                           forKey: "pop")
         }
 
         if judgement == .perfect {
-            for star in sparkles(seed: word.id, bounds: bounds, at: decided) { root.addSublayer(star) }
+            for star in sparkles(seed: parts.word.id, bounds: parts.bounds, at: decided) { parts.root.addSublayer(star) }
         }
-        return root
     }
 
     private func textMask(_ text: NSAttributedString, frame: CGRect) -> CATextLayer {
@@ -674,58 +774,55 @@ struct OverlayBuilder {
         return path
     }
 
+
     // MARK: Pop-ups
 
-    private func popups() -> CALayer {
-        let group = CALayer()
-        group.frame = CGRect(origin: .zero, size: Self.canvas)
+    private func addPopup(_ result: WordResult, at t: TimeInterval) {
+        let index = popupIndex
+        popupIndex += 1
         let life: TimeInterval = 0.8
+        if t + life <= 0 || t >= endCardStart { return }
 
-        for (index, result) in results.enumerated() {
-            let t = vt(result.decidedAt)
-            if t + life <= 0 || t >= endCardStart { continue }
-
-            let color = OverlayPalette.color(for: result.judgement)
-            let text = OverlayText.attributed(result.judgement.label, font: OverlayFont.heavy(80), color: color,
-                                              alignment: .center)
-            if result.points > 0 {
-                text.append(OverlayText.attributed("\n+\(OverlayText.score(result.points))", font: OverlayFont.heavy(54),
-                                                   color: OverlayPalette.white, alignment: .center, lineHeightMultiple: 0.9))
-            }
-            let layer = OverlayText.layer(text, maxWidth: 600, wrapped: true)
-
-            // Deterministic pseudo-random jitter and tilt, alternating sides.
-            let seed = Double(result.wordId) * 12.9898 + Double(index) * 78.233
-            let r1 = (sin(seed) * 43758.5453).truncatingRemainder(dividingBy: 1)
-            let r2 = (sin(seed * 1.7) * 24634.6345).truncatingRemainder(dividingBy: 1)
-            let side: CGFloat = index % 2 == 0 ? -1 : 1
-            let x = width / 2 + side * 235 + CGFloat(r1) * 30
-            let y: CGFloat = 1060 + CGFloat(r2) * 40
-            let tilt = (side * 5 + CGFloat(r2) * 4) * .pi / 180
-
-            layer.position = CGPoint(x: x, y: y)
-            layer.opacity = 0
-            layer.shadowColor = OverlayPalette.black
-            layer.shadowOpacity = 0.7
-            layer.shadowRadius = 10
-            layer.shadowOffset = .zero
-
-            layer.add(OverlayAnim.keyframes("opacity", [(t, 0.0), (t + 0.06, 1.0), (t + 0.6, 1.0), (t + life, 0.0)]),
-                      forKey: "opacity")
-            layer.add(OverlayAnim.keyframes("transform", [
-                (t, OverlayAnim.transform(scale: 0.4, rotation: tilt)),
-                (t + 0.12, OverlayAnim.transform(scale: 1.15, rotation: tilt)),
-                (t + 0.22, OverlayAnim.transform(scale: 1.0, rotation: tilt)),
-                (t + life, OverlayAnim.transform(scale: 1.0, rotation: tilt, dy: -50)),
-            ]), forKey: "spring")
-            group.addSublayer(layer)
+        let color = OverlayPalette.color(for: result.judgement)
+        let text = OverlayText.attributed(result.judgement.label, font: OverlayFont.heavy(80), color: color,
+                                          alignment: .center)
+        if result.points > 0 {
+            text.append(OverlayText.attributed("\n+\(OverlayText.score(result.points))", font: OverlayFont.heavy(54),
+                                               color: OverlayPalette.white, alignment: .center, lineHeightMultiple: 0.9))
         }
-        return group
+        let layer = OverlayText.layer(text, maxWidth: 600, wrapped: true)
+
+        // Deterministic pseudo-random jitter and tilt, alternating sides.
+        let seed = Double(result.wordId) * 12.9898 + Double(index) * 78.233
+        let r1 = (sin(seed) * 43758.5453).truncatingRemainder(dividingBy: 1)
+        let r2 = (sin(seed * 1.7) * 24634.6345).truncatingRemainder(dividingBy: 1)
+        let side: CGFloat = index % 2 == 0 ? -1 : 1
+        let x = width / 2 + side * 235 + CGFloat(r1) * 30
+        let y: CGFloat = 1060 + CGFloat(r2) * 40
+        let tilt = (side * 5 + CGFloat(r2) * 4) * .pi / 180
+
+        layer.position = CGPoint(x: x, y: y)
+        layer.opacity = 0
+        layer.shadowColor = OverlayPalette.black
+        layer.shadowOpacity = 0.7
+        layer.shadowRadius = 10
+        layer.shadowOffset = .zero
+
+        layer.add(OverlayAnim.keyframes("opacity", [(t, 0.0), (t + 0.06, 1.0), (t + 0.6, 1.0), (t + life, 0.0)]),
+                  forKey: "opacity")
+        layer.add(OverlayAnim.keyframes("transform", [
+            (t, OverlayAnim.transform(scale: 0.4, rotation: tilt)),
+            (t + 0.12, OverlayAnim.transform(scale: 1.15, rotation: tilt)),
+            (t + 0.22, OverlayAnim.transform(scale: 1.0, rotation: tilt)),
+            (t + life, OverlayAnim.transform(scale: 1.0, rotation: tilt, dy: -50)),
+        ]), forKey: "spring")
+        popupGroup.addSublayer(layer)
+        Self.drawText(in: layer)
     }
 
     // MARK: End card
 
-    private func endCard() -> CALayer {
+    private func endCard(log: TakeLog, rank: Int?) -> CALayer {
         let group = CALayer()
         group.frame = CGRect(origin: .zero, size: Self.canvas)
         group.opacity = 0

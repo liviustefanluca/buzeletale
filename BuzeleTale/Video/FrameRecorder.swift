@@ -3,9 +3,17 @@ import CoreImage
 import CoreVideo
 import ImageIO
 import Metal
+import QuartzCore
 
 /// Records the front TrueDepth camera frames (ARFrame.capturedImage) into a portrait,
 /// mirrored, 1080x1920, 30 fps H.264 file with no audio.
+///
+/// With a LiveOverlaySpec, the overlay is burned into each frame while the take runs, so the clip is
+/// ready right after the take (only the song audio is added afterwards, without re-encoding the video):
+/// - each camera frame is first rendered into a writer buffer, then waits `overlayDelay` of song time
+///   so the verdicts for that moment have arrived, then gets the overlay drawn on top and is written,
+/// - frames from `holdFrom` on wait for overlayFinish (last verdicts and final score for the end card),
+/// - finish() holds the last camera frame under the end card until the card has played in full.
 final class FrameRecorder: TakeRecording {
 
     // MARK: Orientation (flip this after testing on a device)
@@ -30,6 +38,10 @@ final class FrameRecorder: TakeRecording {
     static let averageBitRate = 10_000_000
     /// Frames closer than this to the last written frame are dropped (1/30 s minus a small epsilon).
     static let minFrameSpacing: TimeInterval = 1.0 / 30.0 - 0.004
+    /// How long (song time) a frame waits for the verdicts of its moment before the overlay is drawn.
+    static let overlayDelay: TimeInterval = 0.2
+    /// Most frames kept waiting (about 8 MB each). Past this the oldest is drawn without waiting.
+    static let maxWaitingFrames = 24
 
     /// One Metal-backed context shared by every recorder (creating one is expensive).
     static let sharedContext: CIContext = {
@@ -62,13 +74,24 @@ final class FrameRecorder: TakeRecording {
     private var outputURL: URL?
     private var finishing = false
 
+    // Live overlay (renderQueue only).
+    private var overlaySpec: LiveOverlaySpec?
+    private var overlay: LiveOverlayRenderer?
+    private var overlayFailed = false
+    private var overlayFinal: (log: TakeLog, rank: Int?)?
+    private var earlyResults: [WordResult] = []
+    private var latestTicks: [ScoreTick] = []
+    private var waiting: [(buffer: CVPixelBuffer, songTime: TimeInterval, pts: CMTime)] = []
+    /// Clean camera picture of the last frame (before the overlay), repeated under the end card.
+    private var lastCamera: CVPixelBuffer?
+
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     init() {}
 
     // MARK: TakeRecording
 
-    func start(outputURL: URL) throws {
+    func start(outputURL: URL, overlay: LiveOverlaySpec?) throws {
         try? FileManager.default.removeItem(at: outputURL)
         let fileType: AVFileType = outputURL.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
@@ -115,6 +138,14 @@ final class FrameRecorder: TakeRecording {
             self.lastPresentationTime = .zero
             self.outputURL = outputURL
             self.finishing = false
+            self.overlaySpec = overlay
+            self.overlay = nil
+            self.overlayFailed = false
+            self.overlayFinal = nil
+            self.earlyResults = []
+            self.latestTicks = []
+            self.waiting = []
+            self.lastCamera = nil
         }
         lock.lock()
         accepting = true
@@ -153,7 +184,34 @@ final class FrameRecorder: TakeRecording {
         }
     }
 
-    func finish() async throws -> (url: URL, firstSongTime: TimeInterval) {
+    func overlayUpdate(results: [WordResult], ticks: [ScoreTick]?) {
+        guard !results.isEmpty || ticks != nil else { return }
+        renderQueue.async { [self] in
+            guard self.overlaySpec != nil else { return }
+            if let ticks { self.latestTicks = ticks }
+            if let overlay = self.overlay {
+                Self.inTransaction {
+                    for result in results { overlay.composer.add(result) }
+                    if ticks != nil { overlay.composer.setTicks(self.latestTicks) }
+                }
+            } else {
+                self.earlyResults.append(contentsOf: results)
+            }
+        }
+    }
+
+    func overlayFinish(log: TakeLog, rank: Int?) {
+        renderQueue.async { [self] in
+            guard self.overlaySpec != nil, self.overlayFinal == nil else { return }
+            self.overlayFinal = (log, rank)
+            if let overlay = self.overlay {
+                Self.inTransaction { overlay.composer.finish(log: log, rank: rank) }
+            }
+            self.writeWaitingFrames(flush: false)
+        }
+    }
+
+    func finish() async throws -> RecordedTake {
         let first = stopAccepting()
         return try await withCheckedThrowingContinuation { continuation in
             // Serial queue: runs after every frame already queued.
@@ -162,6 +220,9 @@ final class FrameRecorder: TakeRecording {
                     continuation.resume(throwing: FrameRecorderError.notStarted)
                     return
                 }
+                self.writeWaitingFrames(flush: true)
+                let burnedIn = self.overlay != nil && !self.overlayFailed
+                if burnedIn { self.writeEndCardTail() }
                 self.finishing = true
                 guard self.framesWritten > 0, let first else {
                     writer.cancelWriting()
@@ -171,9 +232,12 @@ final class FrameRecorder: TakeRecording {
                 input.markAsFinished()
                 let frameDuration = CMTime(value: 1, timescale: CMTimeScale(Self.framesPerSecond))
                 writer.endSession(atSourceTime: CMTimeAdd(self.lastPresentationTime, frameDuration))
+                self.waiting = []
+                self.lastCamera = nil
                 writer.finishWriting {
                     if writer.status == .completed {
-                        continuation.resume(returning: (url, first))
+                        continuation.resume(returning: RecordedTake(url: url, firstSongTime: first,
+                                                                    overlayBurnedIn: burnedIn))
                     } else {
                         let message = writer.error?.localizedDescription ?? "status \(writer.status.rawValue)"
                         continuation.resume(throwing: FrameRecorderError.writerFailed(message))
@@ -191,12 +255,20 @@ final class FrameRecorder: TakeRecording {
         return firstSongTime
     }
 
+    private static func inTransaction(_ body: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        body()
+        CATransaction.commit()
+    }
+
     // MARK: Rendering (renderQueue only)
 
     private func render(_ source: CVPixelBuffer, at pts: CMTime) {
         guard !finishing, let writer, let input, let adaptor, writer.status == .writing else { return }
-        guard input.isReadyForMoreMediaData else { return }
-        if framesWritten > 0, CMTimeCompare(pts, lastPresentationTime) <= 0 { return }
+        guard overlaySpec != nil || input.isReadyForMoreMediaData else { return }
+        let newest = waiting.last?.pts ?? lastPresentationTime
+        if framesWritten > 0 || !waiting.isEmpty, CMTimeCompare(pts, newest) <= 0 { return }
 
         if !sessionStarted {
             writer.startSession(atSourceTime: .zero)
@@ -217,10 +289,112 @@ final class FrameRecorder: TakeRecording {
         } catch {
             return
         }
-        if adaptor.append(output, withPresentationTime: pts) {
+
+        guard let spec = overlaySpec else {
+            write(output, at: pts)
+            return
+        }
+        lock.lock()
+        let first = firstSongTime ?? 0
+        lock.unlock()
+        if overlay == nil, !overlayFailed { makeOverlay(spec: spec, firstSongTime: first) }
+        waiting.append((output, first + pts.seconds, pts))
+        writeWaitingFrames(flush: false)
+    }
+
+    private func makeOverlay(spec: LiveOverlaySpec, firstSongTime: TimeInterval) {
+        var made: LiveOverlayRenderer?
+        Self.inTransaction {
+            let composer = OverlayComposer(song: spec.song, handle: spec.handle, firstSongTime: firstSongTime,
+                                           endCardStart: spec.endCardSongTime - firstSongTime)
+            for result in earlyResults { composer.add(result) }
+            composer.setTicks(latestTicks)
+            if let final = overlayFinal { composer.finish(log: final.log, rank: final.rank) }
+            made = LiveOverlayRenderer(composer: composer)
+        }
+        earlyResults = []
+        if let made {
+            overlay = made
+        } else {
+            overlayFailed = true
+            print("[FrameRecorder] live overlay unavailable; recording the camera only")
+        }
+    }
+
+    /// Draws the overlay on waiting frames whose verdicts are in, oldest first, and writes them.
+    /// `flush` writes every waiting frame (end of the take).
+    private func writeWaitingFrames(flush: Bool) {
+        guard let spec = overlaySpec else { return }
+        while let head = waiting.first {
+            if !flush {
+                let newest = waiting.last?.songTime ?? head.songTime
+                let crowded = waiting.count > Self.maxWaitingFrames
+                let held = head.songTime >= spec.holdFrom && overlayFinal == nil
+                let early = newest - head.songTime < Self.overlayDelay
+                if (held || early) && !crowded { return }
+                guard input?.isReadyForMoreMediaData ?? false else { return }
+            } else if !waitUntilReady() {
+                return
+            }
+            waiting.removeFirst()
+            if flush, waiting.isEmpty { lastCamera = copyOf(head.buffer) }
+            if let overlay, !overlayFailed {
+                if !overlay.draw(onto: head.buffer, at: head.pts.seconds) {
+                    overlayFailed = true
+                    print("[FrameRecorder] overlay draw failed; the take falls back to the full export")
+                }
+            }
+            write(head.buffer, at: head.pts)
+        }
+    }
+
+    /// After the last camera frame: repeat it under the end card until the card has played in full.
+    private func writeEndCardTail() {
+        guard let spec = overlaySpec, let overlay, let clean = lastCamera, let adaptor else { return }
+        lock.lock()
+        let first = firstSongTime ?? 0
+        lock.unlock()
+        let end = spec.endCardSongTime - first + OverlayExporter.endCardLength
+        let step = 1.0 / Self.framesPerSecond
+        var t = lastPresentationTime.seconds + step
+        while t < end {
+            guard waitUntilReady(), let frame = makeOutputBuffer(pool: adaptor.pixelBufferPool) else { return }
+            Self.sharedContext.render(CIImage(cvPixelBuffer: clean), to: frame,
+                                      bounds: CGRect(x: 0, y: 0, width: Self.outputWidth, height: Self.outputHeight),
+                                      colorSpace: colorSpace)
+            overlay.draw(onto: frame, at: t)
+            write(frame, at: CMTime(seconds: t, preferredTimescale: 600))
+            t += step
+        }
+    }
+
+    private func copyOf(_ buffer: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let copy = makeOutputBuffer(pool: nil) else { return nil }
+        Self.sharedContext.render(CIImage(cvPixelBuffer: buffer), to: copy,
+                                  bounds: CGRect(x: 0, y: 0, width: Self.outputWidth, height: Self.outputHeight),
+                                  colorSpace: colorSpace)
+        return copy
+    }
+
+    private func write(_ buffer: CVPixelBuffer, at pts: CMTime) {
+        guard let adaptor, let input, input.isReadyForMoreMediaData else { return }
+        if framesWritten > 0, CMTimeCompare(pts, lastPresentationTime) <= 0 { return }
+        if adaptor.append(buffer, withPresentationTime: pts) {
             framesWritten += 1
             lastPresentationTime = pts
         }
+    }
+
+    /// Waits (briefly) for the writer to take more frames. Used only once the take is over.
+    private func waitUntilReady() -> Bool {
+        guard let input, let writer else { return false }
+        var tries = 0
+        while !input.isReadyForMoreMediaData {
+            guard writer.status == .writing, tries < 500 else { return false }
+            Thread.sleep(forTimeInterval: 0.002)
+            tries += 1
+        }
+        return true
     }
 
     private func makeOutputBuffer(pool: CVPixelBufferPool?) -> CVPixelBuffer? {
