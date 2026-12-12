@@ -1,0 +1,11 @@
+{
+  "id": "demo-lent",
+  "title": "Încet, pe buze (demo)",
+  "artist": "BuzeleTale Crew",
+  "audio": "demo-lent.m4a",
+  "vocal": "demo-lent-vocal.m4a",
+  "lrc": "demo-lent.lrc",
+  "takeStart": 3.0,
+  "takeEnd": 25.76,
+  "coverHex": "#3DE0FF"
+}

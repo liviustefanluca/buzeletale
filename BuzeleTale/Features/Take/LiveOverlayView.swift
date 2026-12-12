@@ -1,0 +1,541 @@
+import SwiftUI
+
+/// The live show: score, combo, sync, ghost race, pop-ups, karaoke, countdown, mouth meter.
+struct LiveOverlayView: View {
+    @ObservedObject var vm: TakeViewModel
+    let onExit: (() -> Void)?
+
+    var body: some View {
+        TimelineView(.animation) { _ in
+            let t = vm.songTimeNow()
+            ZStack {
+                scrims
+
+                VStack(spacing: 10) {
+                    topBar(t: t)
+                    if !vm.faceVisible {
+                        FaceLostBanner()
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    Spacer(minLength: 0)
+                    KaraokeView(lines: vm.takeLines, t: t, judgements: vm.judgements)
+                        .padding(.bottom, 8)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .animation(.spring(response: 0.35, dampingFraction: 0.75), value: vm.faceVisible)
+
+                CountdownView(t: t, takeStart: vm.song.takeStart, takeEnd: vm.song.takeEnd)
+
+                if vm.isCompete {
+                    PopupLayer(popups: vm.popups)
+                        .offset(y: 90)
+                        .allowsHitTesting(false)
+                    GhostPassFlash(trigger: vm.ghostPassCount)
+                        .offset(y: -40)
+                        .allowsHitTesting(false)
+                }
+
+                HStack {
+                    Spacer()
+                    MouthMeter(opening: vm.mouthOpening, tracked: vm.faceVisible)
+                }
+                .padding(.trailing, 12)
+                .offset(y: -40)
+            }
+        }
+    }
+
+    private var scrims: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(0.75), .black.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 230)
+            Spacer()
+            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.88)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 320)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func topBar(t: TimeInterval) -> some View {
+        if vm.isCompete {
+            VStack(spacing: 10) {
+                HStack(alignment: .top) {
+                    ScoreTicker(score: vm.live.score)
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 10) {
+                        if let onExit { ExitButton(action: onExit) }
+                        ComboBadge(combo: vm.live.combo)
+                    }
+                }
+                SyncMeter(sync: vm.live.sync)
+                if let ghost = vm.ghost {
+                    GhostRaceBar(myScore: vm.live.score,
+                                 ghostScore: ghost.score(at: t),
+                                 ghostHandle: ghost.handle,
+                                 scale: max(ghost.finalScore, vm.live.score, 1))
+                }
+            }
+        } else {
+            HStack {
+                ReferenceBadge(t: t)
+                Spacer()
+                if let onExit { ExitButton(action: onExit) }
+            }
+        }
+    }
+}
+
+// MARK: - Score
+
+struct ScoreTicker: View {
+    let score: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("SCOR")
+                .font(Theme.body(12, weight: .heavy))
+                .tracking(3)
+                .foregroundStyle(Theme.textSecondary)
+            Text(score, format: .number)
+                .font(Theme.display(52))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .contentTransition(.numericText(value: Double(score)))
+                .animation(.snappy(duration: 0.3), value: score)
+                .shadow(color: Theme.pink.opacity(0.6), radius: 10)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+}
+
+struct ComboBadge: View {
+    let combo: Int
+    @State private var pulse = 0
+    @State private var shake = 0
+    @State private var dimmed = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("x\(combo)")
+                .font(Theme.display(30))
+                .monospacedDigit()
+            Text("COMBO")
+                .font(Theme.body(13, weight: .black))
+                .tracking(1.5)
+        }
+        .foregroundStyle(combo > 0 ? Color.black : Color.white.opacity(0.7))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(
+            Capsule().fill(combo > 0 ? Theme.lime : Color.white.opacity(0.15))
+        )
+        .shadow(color: combo > 0 ? Theme.lime.opacity(0.7) : .clear, radius: 12)
+        .opacity(dimmed ? 0.45 : 1)
+        .keyframeAnimator(initialValue: 1.0, trigger: pulse) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            KeyframeTrack {
+                SpringKeyframe(1.35, duration: 0.1)
+                SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
+            }
+        }
+        .keyframeAnimator(initialValue: 0.0, trigger: shake) { content, x in
+            content.offset(x: x)
+        } keyframes: { _ in
+            KeyframeTrack {
+                LinearKeyframe(-12, duration: 0.05)
+                LinearKeyframe(10, duration: 0.07)
+                LinearKeyframe(-7, duration: 0.07)
+                LinearKeyframe(4, duration: 0.06)
+                LinearKeyframe(0, duration: 0.05)
+            }
+        }
+        .onChange(of: combo) { old, new in
+            if new > old {
+                pulse += 1
+            } else if new < old {
+                shake += 1
+                withAnimation(.easeOut(duration: 0.15)) { dimmed = true }
+                withAnimation(.easeIn(duration: 0.4).delay(0.6)) { dimmed = false }
+            }
+        }
+    }
+}
+
+struct SyncMeter: View {
+    let sync: Double
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("SINCRON")
+                .font(Theme.body(11, weight: .black))
+                .tracking(2)
+                .foregroundStyle(.white.opacity(0.85))
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.15))
+                    LinearGradient(colors: [Theme.miss, Theme.lime, Theme.pink],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .mask(alignment: .leading) {
+                            Capsule()
+                                .frame(width: max(10, g.size.width * min(1, max(0, sync))))
+                        }
+                }
+            }
+            .frame(height: 12)
+            .animation(.easeOut(duration: 0.25), value: sync)
+            Text("\(Int((min(1, max(0, sync)) * 100).rounded()))%")
+                .font(Theme.body(13, weight: .heavy))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .frame(width: 44, alignment: .trailing)
+        }
+    }
+}
+
+// MARK: - Ghost race
+
+struct GhostRaceBar: View {
+    let myScore: Int
+    let ghostScore: Int
+    let ghostHandle: String
+    let scale: Int
+
+    var body: some View {
+        VStack(spacing: 5) {
+            lane(label: "TU", score: myScore, color: Theme.pink)
+            lane(label: "@\(ghostHandle)", score: ghostScore, color: Theme.cyan)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.45)))
+    }
+
+    private func lane(label: String, score: Int, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(Theme.body(12, weight: .heavy))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: 96, alignment: .leading)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.12))
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(4, g.size.width * min(1, Double(score) / Double(max(scale, 1)))))
+                        .shadow(color: color.opacity(0.7), radius: 6)
+                }
+            }
+            .frame(height: 6)
+            Text(score, format: .number)
+                .font(Theme.body(12, weight: .heavy))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .frame(width: 56, alignment: .trailing)
+        }
+    }
+}
+
+struct GhostPassFlash: View {
+    let trigger: Int
+
+    var body: some View {
+        Text("ÎL BAȚI!")
+            .font(Theme.display(54))
+            .foregroundStyle(Theme.cyan)
+            .shadow(color: Theme.cyan.opacity(0.9), radius: 18)
+            .keyframeAnimator(initialValue: 0.0, trigger: trigger) { content, v in
+                content
+                    .opacity(v)
+                    .scaleEffect(0.6 + 0.4 * v)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    SpringKeyframe(1.0, duration: 0.2)
+                    LinearKeyframe(1.0, duration: 0.8)
+                    LinearKeyframe(0.0, duration: 0.3)
+                }
+            }
+    }
+}
+
+// MARK: - Pop-ups
+
+struct PopupLayer: View {
+    let popups: [TakeViewModel.Popup]
+
+    var body: some View {
+        ZStack {
+            ForEach(popups) { popup in
+                JudgementPopup(popup: popup)
+            }
+        }
+    }
+}
+
+struct JudgementPopup: View {
+    let popup: TakeViewModel.Popup
+    @State private var appeared = false
+    @State private var faded = false
+
+    var body: some View {
+        let color = Theme.color(for: popup.judgement)
+        VStack(spacing: -4) {
+            Text(popup.judgement.label)
+                .font(Theme.display(popup.judgement == .perfect ? 66 : 56))
+                .foregroundStyle(color)
+                .shadow(color: color.opacity(0.9), radius: 16)
+                .shadow(color: .black.opacity(0.6), radius: 2, y: 2)
+            if popup.points > 0 {
+                Text("+\(popup.points)")
+                    .font(Theme.display(30))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.7), radius: 3)
+            }
+        }
+        .rotationEffect(.degrees(popup.tilt))
+        .scaleEffect(appeared ? 1 : 0.3)
+        .opacity(faded ? 0 : 1)
+        .offset(x: popup.dx, y: popup.dy + (faded ? -50 : 0))
+        .onAppear {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.5)) { appeared = true }
+            withAnimation(.easeIn(duration: 0.3).delay(0.5)) { faded = true }
+        }
+    }
+}
+
+// MARK: - Countdown
+
+struct CountdownView: View {
+    let t: TimeInterval
+    let takeStart: TimeInterval
+    let takeEnd: TimeInterval
+
+    var body: some View {
+        let remaining = takeStart - t
+        Group {
+            if remaining > 0 {
+                VStack(spacing: 0) {
+                    Text("PREGĂTEȘTE-TE")
+                        .font(Theme.display(30))
+                        .tracking(2)
+                        .foregroundStyle(Theme.cyan)
+                        .shadow(color: Theme.cyan.opacity(0.8), radius: 12)
+                    if remaining <= 3 {
+                        let n = Int(remaining.rounded(.up))
+                        let frac = remaining - floor(remaining)
+                        Text("\(n)")
+                            .font(Theme.display(200))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .shadow(color: Theme.pink, radius: 24)
+                            .scaleEffect(1 + 0.45 * frac)
+                            .opacity(0.35 + 0.65 * frac)
+                    }
+                }
+            } else if t < takeStart + 0.7 {
+                let k = (t - takeStart) / 0.7
+                Text("CÂNTĂ!")
+                    .font(Theme.display(84))
+                    .foregroundStyle(Theme.pink)
+                    .shadow(color: Theme.pink, radius: 24)
+                    .scaleEffect(1 + 0.3 * k)
+                    .opacity(1 - k)
+            } else if t >= takeEnd {
+                Text("FINAL!")
+                    .font(Theme.display(84))
+                    .foregroundStyle(Theme.lime)
+                    .shadow(color: Theme.lime, radius: 24)
+                    .scaleEffect(min(1, 0.6 + (t - takeEnd) * 2))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Karaoke
+
+struct KaraokeView: View {
+    let lines: [LyricLine]
+    let t: TimeInterval
+    let judgements: [Int: Judgement]
+
+    var body: some View {
+        let index = currentIndex
+        VStack(spacing: 12) {
+            if let index {
+                CenteredFlowLayout(spacing: 9, lineSpacing: 4) {
+                    ForEach(lines[index].words) { word in
+                        KaraokeWord(word: word, t: t, judgement: judgements[word.id])
+                    }
+                }
+                .id(lines[index].id)
+                if index + 1 < lines.count {
+                    Text(lines[index + 1].text)
+                        .font(Theme.display(21))
+                        .foregroundStyle(.white.opacity(0.42))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var currentIndex: Int? {
+        guard !lines.isEmpty else { return nil }
+        return lines.firstIndex { $0.end + 0.3 > t } ?? lines.count - 1
+    }
+}
+
+struct KaraokeWord: View {
+    let word: LyricWord
+    let t: TimeInterval
+    let judgement: Judgement?
+
+    var body: some View {
+        let progress = fillProgress
+        let fill = judgement.map(Theme.color(for:)) ?? Theme.pink
+        let active = t >= word.start && t < word.end
+        Text(word.text)
+            .font(Theme.display(36))
+            .foregroundStyle(.white.opacity(0.9))
+            .overlay {
+                Text(word.text)
+                    .font(Theme.display(36))
+                    .foregroundStyle(fill)
+                    .mask(alignment: .leading) {
+                        GeometryReader { g in
+                            Rectangle().frame(width: g.size.width * progress)
+                        }
+                    }
+            }
+            .shadow(color: fill.opacity(progress > 0 ? 0.7 : 0), radius: 10)
+            .scaleEffect(active ? 1.1 : 1, anchor: .bottom)
+            .animation(.spring(response: 0.2, dampingFraction: 0.6), value: active)
+    }
+
+    private var fillProgress: CGFloat {
+        if judgement != nil { return 1 }
+        let span = word.end - word.start
+        guard span > 0 else { return t >= word.start ? 1 : 0 }
+        return CGFloat(min(1, max(0, (t - word.start) / span)))
+    }
+}
+
+/// Wraps words into centered rows.
+struct CenteredFlowLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = makeRows(maxWidth: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, rows.count - 1))
+        let width = rows.map(\.width).max() ?? 0
+        if let w = proposal.width, w.isFinite { return CGSize(width: w, height: height) }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = makeRows(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in rows {
+            var x = bounds.minX + (bounds.width - row.width) / 2
+            for i in row.indices {
+                let size = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                  proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func makeRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for i in subviews.indices {
+            let size = subviews[i].sizeThatFits(.unspecified)
+            let extra = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if extra > maxWidth, !current.indices.isEmpty {
+                rows.append(current)
+                current = Row()
+                current.indices = [i]
+                current.width = size.width
+                current.height = size.height
+            } else {
+                current.indices.append(i)
+                current.width = extra
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
+    }
+}
+
+// MARK: - Mouth meter and reference badge
+
+struct MouthMeter: View {
+    let opening: Double
+    let tracked: Bool
+
+    var body: some View {
+        let o = min(1, max(0, opening))
+        VStack(spacing: 8) {
+            ZStack(alignment: .bottom) {
+                Capsule().fill(.white.opacity(0.15))
+                Capsule()
+                    .fill(LinearGradient(colors: [Theme.lime, Theme.pink], startPoint: .bottom, endPoint: .top))
+                    .frame(height: max(10, 130 * o))
+                    .shadow(color: Theme.pink.opacity(0.6), radius: 8)
+            }
+            .frame(width: 12, height: 130)
+            Image(systemName: "mouth.fill")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(tracked ? .white : Theme.miss)
+                .scaleEffect(1 + 0.6 * o)
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 8)
+        .background(Capsule().fill(.black.opacity(0.4)))
+        .accessibilityLabel("Deschiderea gurii")
+    }
+}
+
+struct ReferenceBadge: View {
+    let t: TimeInterval
+
+    var body: some View {
+        let blink = 0.35 + 0.65 * abs(cos(t * .pi))
+        HStack(spacing: 8) {
+            Circle()
+                .fill(Color.red)
+                .frame(width: 12, height: 12)
+                .opacity(blink)
+            Text("REC REFERINȚĂ")
+                .font(Theme.body(15, weight: .black))
+                .tracking(1.5)
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Capsule().fill(Color.red.opacity(0.35)))
+        .overlay(Capsule().stroke(Color.red, lineWidth: 2))
+    }
+}
