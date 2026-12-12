@@ -19,9 +19,11 @@ struct HomeSongSummary: Identifiable {
 
 /// Root screen: wordmark, handle chip, song cards.
 struct HomeView: View {
+    @Environment(AuthSession.self) private var auth
     @State private var summaries: [HomeSongSummary] = []
     @State private var handle: String? = Services.profile.handle
     @State private var showHandleSheet = false
+    @State private var showAccountMenu = false
     @State private var path: [Song] = []
 
     var body: some View {
@@ -49,7 +51,6 @@ struct HomeView: View {
         }
         .onAppear {
             reload(rescan: false)
-            if handle == nil { showHandleSheet = true }
         }
         .onChange(of: path) { _, newPath in
             if newPath.isEmpty { reload(rescan: false) }
@@ -102,7 +103,7 @@ struct HomeView: View {
 
     private var handleChip: some View {
         Button {
-            showHandleSheet = true
+            if handle == nil { showHandleSheet = true } else { showAccountMenu = true }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: handle == nil ? "person.crop.circle.badge.plus" : "person.crop.circle.fill")
@@ -118,6 +119,12 @@ struct HomeView: View {
             .overlay(Capsule().stroke(Theme.pink.opacity(handle == nil ? 0 : 0.5), lineWidth: 1))
         }
         .buttonStyle(.plain)
+        // Sign-out returns to the auth screen, so the demo can replay it without reinstalling.
+        .confirmationDialog(handle.map(HomeFormat.handle) ?? "Contul tău", isPresented: $showAccountMenu, titleVisibility: .visible) {
+            Button("Schimbă numele") { showHandleSheet = true }
+            Button("Deconectează-te", role: .destructive) { auth.signOut() }
+            Button("Anulează", role: .cancel) {}
+        }
         .padding(.top, 10)
         .accessibilityLabel(handle.map { "Schimbă numele \(HomeFormat.handle($0))" } ?? "Intră")
     }

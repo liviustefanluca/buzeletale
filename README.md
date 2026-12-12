@@ -30,4 +30,4 @@ Open `BuzeleTale.xcodeproj` in Xcode 26+, pick your iPhone, Run.
 
 ## Disclosure (HACKSTAGE Art. 5.2)
 
-Code written during the event with Claude Code (Anthropic) as an AI coding assistant. Uses Apple frameworks only (ARKit, AVFoundation, SwiftUI). The performer-reference scoring idea comes from Google's Apache-2.0 [google/lipsync](https://github.com/google/lipsync); no code from it is included.
+Code written during the event with Claude Code (Anthropic) as an AI coding assistant. Uses Apple frameworks only (ARKit, AVFoundation, SwiftUI). The performer-reference scoring idea comes from Google's Apache-2.0 [google/lipsync](https://github.com/google/lipsync); no code from it is included. The splash kiss sound is "mmkiss.ogg" by DeLiteMia on [Freesound](https://freesound.org/s/393932/), CC0 1.0.

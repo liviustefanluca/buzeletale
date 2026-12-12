@@ -11,3 +11,9 @@ tools/out/
 # Licensed label audio: event use only (HACKSTAGE Art. 9.1), never commit
 BuzeleTale/Resources/Songs/Licensed/
 licensed/
+# Artist photos from Spotify, used with Global Records' permission for the event. Never commit.
+BuzeleTale/Resources/Artists/Licensed/
+# Global Records logo from globalrecords.com, used with the label's permission for the event. Never commit.
+BuzeleTale/Resources/Brand/Licensed/
+# Album covers (label artwork), used with Global Records' permission for the event. Never commit.
+BuzeleTale/Resources/Covers/Licensed/
