@@ -4,6 +4,7 @@ import SwiftUI
 struct LiveOverlayView: View {
     @ObservedObject var vm: TakeViewModel
     let onExit: (() -> Void)?
+    @StateObject private var brain = CompanionBrain()
 
     var body: some View {
         TimelineView(.animation) { _ in
@@ -37,14 +38,52 @@ struct LiveOverlayView: View {
                         .allowsHitTesting(false)
                 }
 
-                HStack {
-                    Spacer()
-                    MouthMeter(opening: vm.mouthOpening, tracked: vm.faceVisible)
+                if !vm.isCompete {
+                    HStack {
+                        Spacer()
+                        MouthMeter(opening: vm.mouthOpening, tracked: vm.faceVisible)
+                    }
+                    .padding(.trailing, 12)
+                    .offset(y: -40)
                 }
-                .padding(.trailing, 12)
-                .offset(y: -40)
+            }
+            .onChange(of: companionStage(t: t), initial: true) { _, stage in
+                guard vm.isCompete else { return }
+                brain.enter(stage, at: t, sync: vm.live.sync)
             }
         }
+        .onChange(of: vm.live.lastResult) { _, result in
+            guard let result else { return }
+            brain.wordJudged(result.judgement, sync: vm.live.sync, at: vm.songTimeNow())
+        }
+        .onChange(of: vm.live.combo) { old, new in
+            brain.comboChanged(from: old, to: new, at: vm.songTimeNow())
+        }
+        .onChange(of: vm.ghostPassCount) { _, _ in
+            brain.ghostPassed(handle: vm.ghost?.handle, at: vm.songTimeNow())
+        }
+        .onChange(of: vm.faceVisible) { _, visible in
+            let t = vm.songTimeNow()
+            guard vm.isCompete, !visible, t >= vm.song.takeStart, t < vm.song.takeEnd else { return }
+            brain.faceLost(at: t)
+        }
+    }
+
+    private func companionStage(t: TimeInterval) -> CompanionBrain.Stage {
+        if t < vm.song.takeStart { return .countdown }
+        if t < vm.song.takeEnd { return .live }
+        return .final
+    }
+
+    private func companionInput(t: TimeInterval) -> CompanionPose.Input {
+        CompanionPose.Input(t: t,
+                            takeStart: vm.song.takeStart,
+                            takeEnd: vm.song.takeEnd,
+                            reaction: brain.reaction,
+                            mood: brain.mood,
+                            finalGood: brain.finalGood,
+                            faceVisible: vm.faceVisible,
+                            vocal: vm.vocalLevel(at: t))
     }
 
     private var scrims: some View {
@@ -65,14 +104,14 @@ struct LiveOverlayView: View {
     private func topBar(t: TimeInterval) -> some View {
         if vm.isCompete {
             VStack(spacing: 10) {
-                HStack(alignment: .top) {
-                    ScoreTicker(score: vm.live.score)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 10) {
-                        if let onExit { ExitButton(action: onExit) }
-                        ComboBadge(combo: vm.live.combo)
-                    }
-                }
+                CompeteHeader(brain: brain,
+                              companion: companionInput(t: t),
+                              score: vm.live.score,
+                              combo: vm.live.combo,
+                              mouthOpening: vm.mouthOpening,
+                              tracked: vm.faceVisible,
+                              onExit: onExit)
+                    .zIndex(1)
                 SyncMeter(sync: vm.live.sync)
                 if let ghost = vm.ghost {
                     GhostRaceBar(myScore: vm.live.score,
@@ -91,13 +130,48 @@ struct LiveOverlayView: View {
     }
 }
 
+// MARK: - Compete header
+
+/// Robot cheers on the left, your lips on the right, score and combo in between.
+struct CompeteHeader: View {
+    @ObservedObject var brain: CompanionBrain
+    let companion: CompanionPose.Input
+    let score: Int
+    let combo: Int
+    let mouthOpening: Double
+    let tracked: Bool
+    let onExit: (() -> Void)?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 6) {
+                ScoreTicker(score: score, alignment: .center)
+                ComboBadge(combo: combo)
+            }
+            .frame(maxWidth: 190)
+            // Drawn after the score so the robot's speech bubble stays on top of the combo pulse.
+            HStack(alignment: .top, spacing: 0) {
+                CompanionView(brain: brain, input: companion)
+                    .padding(.leading, -6)
+                    .padding(.top, -26)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let onExit { ExitButton(action: onExit).scaleEffect(0.85) }
+                    LipsMeter(opening: mouthOpening, tracked: tracked)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Score
 
 struct ScoreTicker: View {
     let score: Int
+    var alignment: HorizontalAlignment = .leading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: alignment, spacing: 0) {
             Text("SCOR")
                 .font(Theme.body(12, weight: .heavy))
                 .tracking(3)

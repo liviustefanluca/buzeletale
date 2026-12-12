@@ -1,0 +1,122 @@
+#if DEBUG
+import SwiftUI
+
+/// Debug-only stage for the companion: runs a scripted fake take so the robot can be checked
+/// without a TrueDepth camera (Simulator). Launch with `-companionDemo YES`.
+struct CompanionDemoView: View {
+    @StateObject private var brain = CompanionBrain()
+    @State private var startedAt = Date()
+    @State private var score = 0
+    @State private var combo = 0
+    @State private var sync = 0.6
+    @State private var faceVisible = true
+    @State private var lastStage: CompanionBrain.Stage?
+
+    private let takeStart: TimeInterval = 4
+    private let takeEnd: TimeInterval = 34
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSince(startedAt)
+            let opening = faceVisible ? max(0, 0.5 * sin(t * 5.5) + 0.3 * sin(t * 13) + 0.2) : 0
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [Color(hex: "#3A2A4A"), Color(hex: "#120E18")],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+                VStack(spacing: 10) {
+                    CompeteHeader(brain: brain, companion: input(t: t), score: score, combo: combo,
+                                  mouthOpening: opening, tracked: faceVisible, onExit: {})
+                        .zIndex(1)
+                    SyncMeter(sync: sync)
+                    Spacer()
+                    controls(t: t)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                CountdownView(t: t, takeStart: takeStart, takeEnd: takeEnd)
+                    .frame(maxHeight: .infinity)
+            }
+            .onChange(of: stage(t), initial: true) { _, s in
+                brain.enter(s, at: t, sync: sync)
+            }
+        }
+        .task { await script() }
+    }
+
+    private func controls(t: TimeInterval) -> some View {
+        let now = { Date().timeIntervalSince(startedAt) }
+        return VStack(spacing: 8) {
+            HStack {
+                Button("Perfect") { judge(.perfect, at: now()) }
+                Button("Good") { judge(.good, at: now()) }
+                Button("Miss") { judge(.miss, at: now()) }
+            }
+            HStack {
+                Button("Combo +5") {
+                    let old = combo
+                    combo = (combo / 5 + 1) * 5
+                    brain.comboChanged(from: old, to: combo, at: now())
+                }
+                Button("Ghost") { brain.ghostPassed(handle: "ana", at: now()) }
+                Button(faceVisible ? "Hide face" : "Show face") {
+                    faceVisible.toggle()
+                    if !faceVisible { brain.faceLost(at: now()) }
+                }
+                Button("Restart") { startedAt = Date(); score = 0; combo = 0 }
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+        .padding(.bottom, 24)
+    }
+
+    private func input(t: TimeInterval) -> CompanionPose.Input {
+        CompanionPose.Input(t: t, takeStart: takeStart, takeEnd: takeEnd,
+                            reaction: brain.reaction, mood: brain.mood, finalGood: brain.finalGood,
+                            faceVisible: faceVisible,
+                            vocal: max(0, 0.55 + 0.45 * sin(t * 7.3) * sin(t * 1.9)))
+    }
+
+    private func stage(_ t: TimeInterval) -> CompanionBrain.Stage {
+        t < takeStart ? .countdown : (t < takeEnd ? .live : .final)
+    }
+
+    private func judge(_ j: Judgement, at t: TimeInterval) {
+        let old = combo
+        switch j {
+        case .perfect: score += 300 + 20 * combo; combo += 1; sync = min(1, sync + 0.08)
+        case .good: score += 150 + 10 * combo; combo += 1; sync = min(1, sync + 0.03)
+        case .miss: combo = 0; sync = max(0, sync - 0.15)
+        }
+        brain.wordJudged(j, sync: sync, at: t)
+        brain.comboChanged(from: old, to: combo, at: t)
+    }
+
+    /// Fake take: a run to x10, a miss, a ghost pass, a lost face, then the finale.
+    private func script() async {
+        let plan: [(TimeInterval, () -> Void)] = {
+            var steps: [(TimeInterval, () -> Void)] = []
+            var at = takeStart + 0.8
+            for i in 0..<11 {
+                let j: Judgement = i % 3 == 2 ? .good : .perfect
+                steps.append((at, { judge(j, at: Date().timeIntervalSince(startedAt)) }))
+                at += 0.7
+            }
+            steps.append((at + 0.5, { judge(.miss, at: Date().timeIntervalSince(startedAt)) }))
+            steps.append((at + 3, { brain.ghostPassed(handle: "ana", at: Date().timeIntervalSince(startedAt)) }))
+            steps.append((at + 6, {
+                faceVisible = false
+                brain.faceLost(at: Date().timeIntervalSince(startedAt))
+            }))
+            steps.append((at + 9, { faceVisible = true }))
+            return steps
+        }()
+        for (when, action) in plan {
+            let wait = when - Date().timeIntervalSince(startedAt)
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if Task.isCancelled { return }
+            action()
+        }
+    }
+}
+#endif

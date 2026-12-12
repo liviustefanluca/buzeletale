@@ -161,6 +161,11 @@ final class TakeViewModel: ObservableObject {
         clock.songTime(host: CACurrentMediaTime()) ?? leadIn
     }
 
+    /// Loudness of the original vocal at song time t, 0...1 (0 when the song has no curve).
+    func vocalLevel(at t: TimeInterval) -> Double {
+        Double(loudness.value(at: t))
+    }
+
     // MARK: Lifecycle
 
     func start() {
