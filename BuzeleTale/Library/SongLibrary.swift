@@ -23,6 +23,8 @@ struct SongManifest: Codable, Hashable {
     var takeStart: TimeInterval?
     var takeEnd: TimeInterval?
     var coverHex: String?
+    /// Optional words JSON from tools/force_align.py: exact word times plus per-letter phones.
+    var words: String?
     var prepSeconds: TimeInterval?
     var tailSeconds: TimeInterval?
 }
@@ -104,10 +106,44 @@ final class SongLibrary: SongLibraryProviding {
         let audio = dir.appendingPathComponent(manifest.audio)
         let lrc = dir.appendingPathComponent(manifest.lrc)
         let vocal = manifest.vocal.map { dir.appendingPathComponent($0) }
-        return makeSong(manifest: manifest, audio: audio, vocal: vocal, lrc: lrc)
+        let wordsURL = manifest.words.map { dir.appendingPathComponent($0) }
+        return makeSong(manifest: manifest, audio: audio, vocal: vocal, lrc: lrc, wordsJSON: wordsURL)
     }
 
-    static func makeSong(manifest: SongManifest, audio: URL, vocal: URL?, lrc: URL) -> Song? {
+    private struct AlignedWords: Decodable {
+        struct W: Decodable { var start: TimeInterval; var end: TimeInterval; var phones: [PhoneSpan]? }
+        var words: [W]
+    }
+
+    /// Replaces word times with the aligner's and attaches per-letter phones (same word order as the LRC).
+    static func applyAlignedWords(_ lines: [LyricLine], from url: URL?) -> [LyricLine] {
+        guard let url, let data = try? Data(contentsOf: url),
+              let aligned = try? JSONDecoder().decode(AlignedWords.self, from: data) else { return lines }
+        let count = lines.reduce(0) { $0 + $1.words.count }
+        guard aligned.words.count == count else {
+            print("[SongLibrary] words JSON has \(aligned.words.count) words, LRC has \(count); ignoring phones")
+            return lines
+        }
+        var k = 0
+        return lines.map { line in
+            var line = line
+            line.words = line.words.map { w in
+                var w = w
+                let a = aligned.words[k]; k += 1
+                w.start = a.start; w.end = a.end
+                // A letter lasts until the next one starts; the last one until the word ends.
+                if let ph = a.phones, !ph.isEmpty {
+                    w.phones = ph.enumerated().map { i, p in
+                        PhoneSpan(ch: p.ch, start: p.start, end: i + 1 < ph.count ? max(p.start + 0.02, ph[i + 1].start) : max(p.start + 0.04, a.end))
+                    }
+                }
+                return w
+            }
+            return line
+        }
+    }
+
+    static func makeSong(manifest: SongManifest, audio: URL, vocal: URL?, lrc: URL, wordsJSON: URL? = nil) -> Song? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: audio.path) else {
             print("[SongLibrary] \(manifest.id): missing audio \(audio.lastPathComponent)")
@@ -118,7 +154,8 @@ final class SongLibrary: SongLibraryProviding {
             return nil
         }
         let vocalURL = vocal.flatMap { fm.fileExists(atPath: $0.path) ? $0 : nil }
-        let words = doc.lines.flatMap(\.words)
+        let lines = applyAlignedWords(doc.lines, from: wordsJSON)
+        let words = lines.flatMap(\.words)
         let firstStart = words.first?.start ?? 0
         let lastEnd = words.last?.end ?? 0
 
@@ -134,7 +171,7 @@ final class SongLibrary: SongLibraryProviding {
                     artist: manifest.artist ?? doc.artist ?? "",
                     audioURL: audio,
                     vocalURL: vocalURL,
-                    lines: doc.lines,
+                    lines: lines,
                     takeStart: takeStart,
                     takeEnd: takeEnd,
                     coverHex: manifest.coverHex ?? coverHex(for: manifest.id),
@@ -179,7 +216,7 @@ final class SongLibrary: SongLibraryProviding {
             let manifest = SongManifest(id: id, title: nil, artist: nil, audio: audio.lastPathComponent,
                                         vocal: vocal?.lastPathComponent, lrc: lrc.lastPathComponent,
                                         takeStart: nil, takeEnd: nil, coverHex: nil,
-                                        prepSeconds: nil, tailSeconds: nil)
+                                        words: nil, prepSeconds: nil, tailSeconds: nil)
             if var s = makeSong(manifest: manifest, audio: audio, vocal: vocal, lrc: lrc) {
                 if s.title == id { s.title = name }
                 songs[id] = s

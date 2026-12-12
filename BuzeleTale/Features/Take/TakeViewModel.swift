@@ -121,7 +121,7 @@ final class TakeViewModel: ObservableObject {
     private var scorerFinished = false
     private var tailHandled = false
     private var wasAheadOfGhost = false
-    private var log: TakeLog?
+    @Published private(set) var log: TakeLog?
     private var submitted = false
     private var started = false
     private var tornDown = false

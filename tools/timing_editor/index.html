@@ -150,17 +150,24 @@ canvas.addEventListener("mousemove", e => {
   if (drag.mode === "start") w.start = Math.min(drag.s + dt, w.end - 0.05);
   if (drag.mode === "end") w.end = Math.max(drag.e + dt, w.start + 0.05);
   if (drag.mode === "move") { w.start = drag.s + dt; w.end = drag.e + dt; }
+  remap(w, drag.ph, drag.s, drag.e);
   dirty = true; status(); draw();
 });
 canvas.addEventListener("mousedown", e => {
   const h = hit(e.offsetX, e.offsetY);
-  if (h) { selected = h.i; const w = words[h.i]; drag = { ...h, x: e.offsetX, s: w.start, e: w.end, moved: false }; showSel(); draw(); }
+  if (h) { selected = h.i; const w = words[h.i]; drag = { ...h, x: e.offsetX, s: w.start, e: w.end, ph: w.phones && w.phones.map(p => ({ ...p })), moved: false }; showSel(); draw(); }
   else { stop(); playhead = e.offsetX / pxPerSec; draw(); karaoke(playhead + winStart); }
 });
 window.addEventListener("mouseup", () => {
   if (drag && !drag.moved) { const w = words[drag.i]; play(w.start - winStart - 0.25, w.end - winStart + 0.15); }
   drag = null;
 });
+// Keep per-letter phones inside the word when its start/end change (linear remap from the old span).
+function remap(w, ph0, s0, e0) {
+  if (!ph0) return;
+  const k = (w.end - w.start) / Math.max(0.001, e0 - s0);
+  w.phones = ph0.map(p => ({ ...p, start: w.start + (p.start - s0) * k, end: w.start + (p.end - s0) * k }));
+}
 function round3(v) { return Math.round(v * 1000) / 1000; }
 function showSel() { const w = words[selected]; $("sel").textContent = w ? `${w.text}  ${w.start.toFixed(3)} → ${w.end.toFixed(3)}` : ""; }
 function status() { $("status").textContent = dirty ? "nesalvat" : "salvat"; showSel(); }
@@ -169,17 +176,20 @@ window.addEventListener("keydown", e => {
   if (e.code === "Tab") { e.preventDefault(); selected = Math.min(words.length - 1, selected + (e.shiftKey ? -1 : 1)); showSel(); draw(); return; }
   if (e.code === "KeyT" && playing && selected >= 0) {
     const w = words[selected], len = w.end - w.start, t = now() + winStart - 0.08;
-    w.start = t; w.end = t + len; selected = Math.min(words.length - 1, selected + 1); dirty = true; status(); return;
+    const ph = w.phones && w.phones.map(p => ({ ...p })), s0 = w.start, e0 = w.end;
+    w.start = t; w.end = t + len; remap(w, ph, s0, e0); selected = Math.min(words.length - 1, selected + 1); dirty = true; status(); return;
   }
   if (selected < 0 || !["ArrowLeft", "ArrowRight"].includes(e.code)) return;
   e.preventDefault(); const d = (e.code === "ArrowRight" ? 1 : -1) * 0.01, w = words[selected];
+  const ph = w.phones && w.phones.map(p => ({ ...p })), s0 = w.start, e0 = w.end;
   if (e.altKey) { w.start += d; w.end += d; } else if (e.shiftKey) w.end = Math.max(w.start + 0.05, w.end + d); else w.start = Math.min(w.end - 0.05, w.start + d);
+  remap(w, ph, s0, e0);
   dirty = true; status(); draw();
 });
 $("play").onclick = () => playing ? stop() : play(playhead);
 $("zoom").oninput = e => { const c = (wrap.scrollLeft + wrap.clientWidth / 2) / pxPerSec; pxPerSec = +e.target.value; layout(); wrap.scrollLeft = c * pxPerSec - wrap.clientWidth / 2; };
 $("save").onclick = async () => {
-  words.forEach(w => { w.start = round3(w.start); w.end = round3(w.end); });
+  words.forEach(w => { w.start = round3(w.start); w.end = round3(w.end); (w.phones || []).forEach(p => { p.start = round3(p.start); p.end = round3(p.end); }); });
   const r = await fetch("/save", { method: "POST", body: JSON.stringify({ words }) });
   if (r.ok) { dirty = false; $("status").textContent = "salvat ✓ (rebuild app)"; } else $("status").textContent = "eroare la salvare";
 };

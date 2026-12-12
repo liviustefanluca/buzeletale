@@ -13,8 +13,13 @@ final class LipSyncScorer: LipSyncScoring {
     // MARK: Tuning
 
     enum Tuning {
-        static let perfect = 0.72
-        static let good = 0.45
+        static let perfect = 0.75
+        static let good = 0.50
+        /// Component weights. Shape carries the most: it is what separates mouthing the words from flapping.
+        static let wTiming = 0.30, wEnergy = 0.20, wShape = 0.50
+        /// Minimum shape score for PERFECT / BUN, so good rhythm alone can't earn them.
+        static let perfectShape = 0.60
+        static let goodShape = 0.35
         /// A word is decided once a sample arrives this long after its end.
         static let decideDelay: TimeInterval = 0.25
         /// Onset search window around word.start.
@@ -153,9 +158,12 @@ final class LipSyncScorer: LipSyncScoring {
             energy = energyScore(word, series)
             shape = shapeScore(word, profile, series)
         }
-        let wordScore = 0.5 * timing + 0.3 * energy + 0.2 * shape
+        let wordScore = Tuning.wTiming * timing + Tuning.wEnergy * energy + Tuning.wShape * shape
 
-        let judgement: Judgement = wordScore >= Tuning.perfect ? .perfect : (wordScore >= Tuning.good ? .good : .miss)
+        let judgement: Judgement
+        if wordScore >= Tuning.perfect && shape >= Tuning.perfectShape { judgement = .perfect }
+        else if wordScore >= Tuning.good && shape >= Tuning.goodShape { judgement = .good }
+        else { judgement = .miss }
         state.combo = judgement == .miss ? 0 : state.combo + 1
         state.maxCombo = max(state.maxCombo, state.combo)
         let multiplier = 1 + Double(min(state.combo, 20)) / 10
@@ -286,10 +294,11 @@ final class LipSyncScorer: LipSyncScoring {
     // MARK: Shape
 
     private func shapeScore(_ word: LyricWord, _ profile: WordProfile, _ s: [ScoredSample]) -> Double {
+        let viseme = visemeShapeScore(word, s)
         if let ref = reference, let score = referenceShape(word, s, ref) {
-            return score
+            return viseme.map { 0.5 * $0 + 0.5 * score } ?? score
         }
-        return heuristicShape(word, profile, s)
+        return viseme ?? heuristicShape(word, profile, s)
     }
 
     private func heuristicShape(_ word: LyricWord, _ profile: WordProfile, _ s: [ScoredSample]) -> Double {

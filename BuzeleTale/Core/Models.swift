@@ -11,6 +11,16 @@ struct LyricWord: Codable, Hashable, Identifiable {
     var start: TimeInterval
     /// Song time when the word ends.
     var end: TimeInterval
+    /// Per-letter times from forced alignment (lowercase letter, diacritics kept), if known.
+    /// The scorer uses them to check the mouth shape for each sound.
+    var phones: [PhoneSpan]? = nil
+}
+
+/// One aligned letter. `start` is when the aligner hears it; it lasts until the next letter starts.
+struct PhoneSpan: Codable, Hashable {
+    var ch: String
+    var start: TimeInterval
+    var end: TimeInterval
 }
 
 struct LyricLine: Codable, Hashable, Identifiable {

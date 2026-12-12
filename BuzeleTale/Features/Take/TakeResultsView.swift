@@ -16,6 +16,7 @@ struct TakeResultsView: View {
                 scoreBlock
                 statsRow
                 countsRow
+                WordBreakdown(song: vm.song, results: vm.log?.words ?? [])
                 rivalLine
                 videoSection
                 NeonButton(title: "Gata", color: .white, filled: false, action: onDone)
@@ -321,5 +322,58 @@ final class PlayerContainerView: UIView {
         looper = nil
         player = nil
         playerLayer.player = nil
+    }
+}
+
+
+/// Per-word score breakdown (timing / energy / shape) for tuning and for curious players.
+private struct WordBreakdown: View {
+    let song: Song
+    let results: [WordResult]
+    @State private var open = false
+
+    var body: some View {
+        if !results.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(.snappy) { open.toggle() }
+                } label: {
+                    HStack {
+                        Text("DETALII PE CUVINTE").font(Theme.body(14, weight: .heavy)).tracking(1)
+                        Spacer()
+                        Image(systemName: open ? "chevron.up" : "chevron.down")
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                }
+                if open {
+                    HStack {
+                        Text("cuvânt").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("ritm").frame(width: 44)
+                        Text("forță").frame(width: 44)
+                        Text("formă").frame(width: 44)
+                    }
+                    .font(Theme.body(11, weight: .bold)).foregroundStyle(Theme.textSecondary)
+                    let texts = Dictionary(uniqueKeysWithValues: song.allWords.map { ($0.id, $0.text) })
+                    ForEach(results, id: \.wordId) { r in
+                        HStack {
+                            Text(texts[r.wordId] ?? "?")
+                                .foregroundStyle(Theme.color(for: r.judgement))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            pct(r.timing); pct(r.energy); pct(r.shape)
+                        }
+                        .font(Theme.body(14, weight: .semibold))
+                    }
+                }
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+        }
+    }
+
+    private func pct(_ x: Double) -> some View {
+        Text("\(Int((x * 100).rounded()))")
+            .monospacedDigit()
+            .foregroundStyle(x >= 0.6 ? Theme.lime : (x >= 0.35 ? .white : Theme.miss))
+            .frame(width: 44)
     }
 }

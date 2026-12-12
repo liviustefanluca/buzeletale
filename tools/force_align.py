@@ -72,9 +72,18 @@ def main():
         body = "".join(f"<{tag(starts[i])}>{words[i][1]} " for i in idx)
         out.append(f"[{tag(starts[idx[0]])}]{body.rstrip()} <{tag(ends[idx[-1]])}>")
     open(os.path.join(out_dir, f"{song_id}.lrc"), "w", encoding="utf-8").write("\n".join(out) + "\n")
+    # Per-letter spans (original letters, diacritics kept) for viseme scoring in the app.
+    def phones(tok, sp):
+        out, k = [], 0
+        for ch in tok:
+            if romanize(ch) and k < len(sp):
+                out.append({"ch": ch.lower(), "start": round(base + sp[k].start * sec_per_frame, 3),
+                            "end": round(base + sp[k].end * sec_per_frame, 3)})
+                k += 1
+        return out
     json.dump({"songId": song_id, "words": [
-        {"line": l, "text": t, "start": round(s, 3), "end": round(e, 3), "score": round(c, 3)}
-        for (l, t), s, e, c in zip(words, starts, ends, scores)]},
+        {"line": l, "text": t, "start": round(s, 3), "end": round(e, 3), "score": round(c, 3), "phones": phones(t, sp)}
+        for (l, t), s, e, c, sp in zip(words, starts, ends, scores, spans)]},
         open(os.path.join(out_dir, f"{song_id}-words.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
     # Vocal stem in song time (pad the excerpt offset with silence) for the app's loudness curve.
