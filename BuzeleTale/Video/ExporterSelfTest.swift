@@ -99,9 +99,10 @@ enum ExporterSelfTest {
 
     // MARK: Live overlay self-test
 
-    /// Runs the live path end to end with synthetic camera frames, paced like a real take, then the old
-    /// full export on the same take for comparison. Start the app with `-liveVideoSelfTest YES`;
-    /// results go to Documents/selftest (live.mp4, batch.mp4) and timings to the console.
+    /// Runs the live path end to end with synthetic camera frames, paced like a real take.
+    /// Start the app with `-liveVideoSelfTest YES`; the clip goes to Documents/selftest/live.mp4 and
+    /// timings to the console. (The full export is left out: AVVideoCompositionCoreAnimationTool
+    /// crashes in the simulator, on IOSurface creation.)
     static func runLive() async {
         guard let song = Services.library?.allSongs().first(where: { !$0.takeLines.isEmpty }) else {
             print("[SelfTest] no song")
@@ -159,13 +160,6 @@ enum ExporterSelfTest {
                          recorded.overlayBurnedIn ? "yes" : "no", recorderDone - afterTake, liveDone - recorderDone,
                          liveDone - afterTake))
 
-            // Batch: the old export of the same take, for comparison.
-            let batchRaw = dir.appendingPathComponent("batch-raw.mov")
-            try await makeSampleRawVideo(seconds: tailEnd - first, to: batchRaw)
-            let batchStart = CACurrentMediaTime()
-            _ = try await OverlayExporter().export(rawVideo: batchRaw, rawVideoFirstSongTime: first, song: song, log: log,
-                                                   rank: 3, outputURL: dir.appendingPathComponent("batch.mp4")) { _ in }
-            print(String(format: "[SelfTest] batch export %.2fs", CACurrentMediaTime() - batchStart))
             print("[SelfTest] done: \(dir.path)")
         } catch {
             print("[SelfTest] failed: \(error)")
