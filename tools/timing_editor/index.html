@@ -140,10 +140,23 @@
   .shapebtn.on { color: var(--text); border-color: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); }
   .shapebtn em { font-style: normal; font-size: 9px; color: var(--c); }
   .ed-hint { color: var(--faint); font-size: 11px; font-weight: 700; }
+  #ghost { position: fixed; left: 0; top: 0; z-index: 20; pointer-events: none; display: none; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 30px; height: 50px; border-radius: 8px; border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 30%, #15151b);
+    box-shadow: 0 14px 34px rgba(0,0,0,.6), 0 0 22px color-mix(in srgb, var(--c) 50%, transparent); transform: rotate(-2deg) scale(1.06); transition: background .12s, border-color .12s; }
+  #ghost canvas { width: 34px; height: 18px; }
+  #ghost b { font: 800 14px ui-monospace, Menlo, monospace; color: var(--c); line-height: 1; }
+  #ghost i { position: absolute; top: 100%; margin-top: 6px; white-space: nowrap; font: 800 10.5px ui-rounded, system-ui; font-style: normal; color: #fff;
+    background: #000c; padding: 3px 7px; border-radius: 6px; }
+  #ghost.trash { border-color: #FF5A36; background: #4a1510; box-shadow: 0 14px 34px rgba(0,0,0,.6), 0 0 26px #FF5A3699; transform: rotate(-6deg) scale(.92); }
+  #ghost.trash b { color: #FF5A36; }
+  #ghost.none { opacity: .55; }
+  .shapebtn { cursor: grab; }
+  .shapebtn.off { opacity: .55; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 9; font-size: 15px; color: var(--dim); }
 </style>
 </head>
 <body>
+<div id="ghost"><canvas></canvas><b></b><i></i></div>
 <div id="loading">Se încarcă piesa…</div>
 
 <header class="top">
@@ -248,7 +261,7 @@
     <button class="btn" id="phAdd">+ Adaugă sunet</button>
     <button class="btn" id="phDel">− Șterge sunet</button>
   </div>
-  <div class="ed-tools ed-hint" style="padding-top:0">Ca în Premiere: trage un sunet = îl muți fără să schimbi vecinii (se lipește de margini) · peste mijlocul vecinului = schimbă ordinea · trage marginea unui sunet = îl scurtezi/lungești (⌥ = mută și marginea vecinului) · START/FINAL cu ⇧ = întinde tot cuvântul · click pe sunet = ascultă · click pe undă = redă de acolo</div>
+  <div class="ed-tools ed-hint" style="padding-top:0">Ca în Premiere: sunetele plutesc când le tragi · trage un sunet afară din editor = îl ștergi · trage o formă de jos pe un sunet = îi schimbi forma, într-un gol = sunet nou · trage un sunet = îl muți fără să schimbi vecinii (se lipește de margini) · peste mijlocul vecinului = schimbă ordinea · trage marginea unui sunet = îl scurtezi/lungești (⌥ = mută și marginea vecinului) · START/FINAL cu ⇧ = întinde tot cuvântul · click pe sunet = ascultă · click pe undă = redă de acolo</div>
 </section>
 
 <script>
@@ -655,7 +668,7 @@ function refreshControls() {
   inp.disabled = !p; if (document.activeElement !== inp) inp.value = p ? p.ch : "";
   $("phDel").disabled = !p; $("phAdd").disabled = !w; $("wReset").disabled = !w;
   const cs = p ? shapeOf(w, selPhone) : null, cur = p ? (judged(cs) ? cs : "other") : null, auto = p ? autoOf(w)[selPhone].cls || "other" : null;
-  $("shapeBtns").innerHTML = SHAPES.map(k => `<button class="shapebtn${k === cur ? " on" : ""}" data-k="${k}" title="${VIS[k].name}"${p ? "" : " disabled"} style="--c:${VIS[k].color}">
+  $("shapeBtns").innerHTML = SHAPES.map(k => `<button class="shapebtn${k === cur ? " on" : ""}${p ? "" : " off"}" data-k="${k}" title="${VIS[k].name} · trage pe un sunet sau într-un gol"${p ? "" : " data-off"} style="--c:${VIS[k].color}">
     <canvas data-k="${k}"></canvas><span>${VIS[k].short}</span>${k === auto ? "<em>automat</em>" : ""}</button>`).join("");
   const dpr = devicePixelRatio || 1;
   for (const cv of $("shapeBtns").querySelectorAll("canvas")) {
@@ -815,6 +828,13 @@ function drawEditor() {
     const a = edX(p.start), b = edX(phoneEnd(w, j)), cls = shapeOf(w, j), jd = judged(cls), col = jd ? VIS[cls].color : "#6b6b78";
     const glide = !p.v && autoOf(w)[j].wt === .5;
     const sel = j === selPhone, on = tNow >= p.start && tNow < phoneEnd(w, j), y0 = E.phTop, hh = E.phH - 4, ww = Math.max(2, b - a - 1);
+    if (edDrag && edDrag.lifted && j === edDrag.h.j) {   // the clip floats under the cursor; here only its landing slot
+      const k = edDrag.out ? "#FF5A36" : col;
+      c.save(); c.setLineDash([5, 4]); c.lineWidth = 1.5; c.strokeStyle = k; c.fillStyle = k + "18";
+      c.beginPath(); c.roundRect(a + .5, y0, ww, hh, 6); c.fill(); c.stroke(); c.restore();
+      if (edDrag.out && ww > 14) { c.fillStyle = k; c.font = "900 16px ui-rounded, system-ui"; c.textAlign = "center"; c.fillText("×", a + ww / 2, y0 + hh / 2 + 5); c.textAlign = "left"; }
+      return;
+    }
     if (sel) { c.fillStyle = "rgba(255,255,255,.07)"; c.fillRect(a, E.wTop, ww, E.phTop - E.wTop); }
     c.fillStyle = col + (sel ? "60" : on ? "48" : jd ? "26" : "12"); c.beginPath(); c.roundRect(a + .5, y0, ww, hh, 6); c.fill();
     c.strokeStyle = sel ? "#fff" : col + "99"; c.lineWidth = sel ? 2 : 1; c.setLineDash(glide && !sel ? [4, 3] : []); c.stroke(); c.setLineDash([]);
@@ -837,6 +857,14 @@ function drawEditor() {
       c.fillStyle = hot ? "#ff7aa3" : "#FF2D6F"; c.fillRect(x - 1, E.wTop, 2, E.H - E.wTop);
       c.font = "900 9px ui-rounded, system-ui"; c.fillText(h.type === "ws" ? "START" : "FINAL", h.type === "ws" ? x + 4 : x - 34, E.wTop + 10);
     }
+  }
+  if (edDrop) {     // a shape dragged from the palette: which clip it lands on, or the new clip it makes
+    const col = VIS[palDrag.k].color;
+    c.save(); c.lineWidth = 2.5; c.strokeStyle = col; c.shadowColor = col; c.shadowBlur = 14;
+    if (edDrop.type === "clip") { const p = w.phones[edDrop.j]; c.beginPath(); c.roundRect(edX(p.start) + .5, E.phTop - 2, Math.max(4, edX(p.end) - edX(p.start) - 1), E.phH, 7); c.stroke(); }
+    else { const a = edX(edDrop.s), b = edX(edDrop.e); c.setLineDash([5, 4]); c.fillStyle = col + "22"; c.beginPath(); c.roundRect(a + .5, E.phTop, Math.max(4, b - a - 1), E.phH - 4, 6); c.fill(); c.stroke();
+      c.shadowBlur = 0; c.fillStyle = col; c.font = "900 16px ui-rounded, system-ui"; c.textAlign = "center"; c.fillText("+", (a + b) / 2, E.phTop + E.phH / 2 + 4); c.textAlign = "left"; }
+    c.restore();
   }
   if (edSnap != null) { const x = edX(edSnap); c.fillStyle = "#C6FF3D"; c.fillRect(x - 1, 0, 2, E.H); }
   const px = edX(tNow);
@@ -947,7 +975,12 @@ addEventListener("mouseup", () => miniDrag = false);
 wc.addEventListener("mousedown", e => {
   if (ac.state === "suspended") ac.resume();
   const h = edHit(e.offsetX, e.offsetY), w = words[selected]; if (!h || !w) return;
-  if (h.type === "sel") { selPhone = h.j; edDrag = { h: { type: "move", j: h.j }, x: e.clientX, t0: edT(e.offsetX), S: JSON.parse(JSON.stringify(w)), moved: false }; refreshEditor(); return; }
+  if (h.type === "sel") {
+    selPhone = h.j;
+    edDrag = { h: { type: "move", j: h.j }, x: e.clientX, y: e.clientY, t0: edT(e.offsetX), gx: e.offsetX - edX(w.phones[h.j].start), gy: e.offsetY - E.phTop,
+               S: JSON.parse(JSON.stringify(w)), moved: false };
+    refreshEditor(); return;
+  }
   if (h.type === "seek") { if (!wordLoop) play(h.t, w.end + .12); return; }
   if (h.type === "in" || h.type === "out") selPhone = h.j;
   edDrag = { h, x: e.clientX, S: JSON.parse(JSON.stringify(w)), moved: false };
@@ -960,23 +993,95 @@ wc.addEventListener("mousemove", e => {
     : edHover.type === "in" ? "w-resize" : edHover.type === "out" ? "e-resize" : "ew-resize";
 });
 wc.addEventListener("mouseleave", () => edHover = null);
+// ---------- floating drag & drop ----------
+const REP = { closed: "m", pressed: "p", round: "o", tight: "u", open: "a", spread: "i", mid: "e", labio: "f", teeth: "s", protruded: "ș", other: "·" };
+let palDrag = null, edDrop = null, palSuppress = false;
+function ghostShow(cls, ch, width) {
+  const g = $("ghost"), v = VIS[judged(cls) ? cls : "other"], col = judged(cls) ? v.color : "#8d8d99", dpr = devicePixelRatio || 1;
+  g.style.setProperty("--c", col); g.style.width = Math.max(30, width) + "px"; g.className = ""; g.style.display = "flex";
+  const cv = g.querySelector("canvas"); cv.width = 34 * dpr; cv.height = 18 * dpr;
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, 34, 18);
+  if (judged(cls)) drawMouthShape(c, 17, 9, 26, v, col, 4);
+  g.querySelector("b").textContent = ch;
+}
+function ghostAt(x, y, state, label) {
+  const g = $("ghost"); g.style.left = x + "px"; g.style.top = y + "px";
+  g.className = state || ""; g.querySelector("i").textContent = label || ""; g.querySelector("i").style.display = label ? "" : "none";
+}
+const ghostHide = () => $("ghost").style.display = "none";
+/** Where a shape dropped at clientX/clientY would land: on a clip (change its shape) or in a gap (a new clip). */
+function dropTarget(e) {
+  const w = words[selected], r = wc.getBoundingClientRect(); if (!w || !edView) return null;
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top + E.wTop || e.clientY > r.bottom + 24) return null;
+  const t = edT(e.clientX - r.left), ph = w.phones || [];
+  const j = ph.findIndex(p => t >= p.start && t < p.end);
+  if (j >= 0) return { type: "clip", j };
+  const prev = ph.filter(p => p.end <= t).reduce((m, p) => Math.max(m, p.end), w.start - .3);
+  const next = ph.filter(p => p.start >= t).reduce((m, p) => Math.min(m, p.start), w.end + .3);
+  if (next - prev < 2 * MIN_CLIP) return null;
+  const len = Math.min(.08, next - prev), s0 = clamp(t - len / 2, prev, next - len);
+  return { type: "gap", s: s0, e: s0 + len, at: ph.filter(p => p.start < t).length };
+}
+$("shapeBtns").addEventListener("mousedown", e => {
+  const b = e.target.closest("button"); if (!b || e.button !== 0) return;
+  e.preventDefault(); palDrag = { k: b.dataset.k, x: e.clientX, y: e.clientY, moved: false };
+});
+function palMove(e) {
+  if (!palDrag.moved) { if (Math.hypot(e.clientX - palDrag.x, e.clientY - palDrag.y) <= 4) return; palDrag.moved = true; ghostShow(palDrag.k, REP[palDrag.k], 44); document.body.style.cursor = "grabbing"; }
+  edDrop = dropTarget(e);
+  ghostAt(e.clientX - 22, e.clientY - 25, edDrop ? "" : "none", !edDrop ? "trage pe un sunet" : edDrop.type === "clip" ? `→ ${VIS[palDrag.k].short}` : "+ sunet nou");
+}
+function palDropNow() {
+  const d = palDrag, tg = edDrop; palDrag = null; edDrop = null; ghostHide(); document.body.style.cursor = "";
+  if (!d.moved) return;
+  palSuppress = true; setTimeout(() => palSuppress = false, 0);   // the click that follows the drop is not a palette click
+  const w = words[selected]; if (!tg || !w) return;
+  pushUndo(); w.phones = w.phones || [];
+  if (tg.type === "clip") {
+    const p = w.phones[tg.j], auto = autoOf(w)[tg.j].cls || "other";
+    if (d.k === auto) delete p.v; else p.v = d.k === "other" ? "none" : d.k;
+    selPhone = tg.j;
+  } else {
+    w.phones.splice(tg.at, 0, { ch: REP[d.k], start: tg.s, end: tg.e, v: d.k === "other" ? "none" : d.k });
+    if ((autoOf(w)[tg.at].cls || "other") === d.k) delete w.phones[tg.at].v;   // the letter already gives that shape
+    w.start = Math.min(w.start, tg.s); w.end = Math.max(w.end, tg.e); selPhone = tg.at;
+  }
+  markDirty(); refreshEditor();
+}
 addEventListener("mousemove", e => {
+  if (palDrag) { palMove(e); return; }
   if (!edDrag) return;
-  const dx = e.clientX - edDrag.x;
-  if (!edDrag.moved) { if (Math.abs(dx) <= 2) return; edDrag.moved = true; pushUndo(); }
+  const dx = e.clientX - edDrag.x, dy = e.clientY - (edDrag.y ?? e.clientY);
+  if (!edDrag.moved) { if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) return; edDrag.moved = true; pushUndo(); }
   const dts = dx / edW() * (edView.t1 - edView.t0);
-  if (edDrag.h.type === "move") reorder(edDrag.t0 + dts);
+  if (edDrag.h.type === "move") {
+    const r = wc.getBoundingClientRect();
+    if (!edDrag.lifted) {      // pick the clip up: it now floats under the cursor
+      const p = edDrag.S.phones[edDrag.h.j], cls = shapeOf(edDrag.S, edDrag.h.j);
+      ghostShow(cls, p.ch, edX(p.end) - edX(p.start)); edDrag.lifted = true; document.body.style.cursor = "grabbing";
+    }
+    edDrag.out = e.clientY < r.top + E.wTop - 40 || e.clientY > r.bottom + 40;     // dragged off the editor = delete on drop
+    ghostAt(e.clientX - edDrag.gx, e.clientY - edDrag.gy, edDrag.out ? "trash" : "", edDrag.out ? "eliberează = șterge" : "");
+    if (edDrag.out) { applyEdDrag(0, false, false); edSnap = null; markDirty(); return; }
+    reorder(edDrag.t0 + dts);
+    applyEdDrag(dts, e.shiftKey, e.altKey); markDirty(); refreshControls();
+    return;
+  }
   applyEdDrag(dts, e.shiftKey, e.altKey); markDirty();
-  if (edDrag.h.type === "move") refreshControls();
 });
 addEventListener("mouseup", () => {
+  if (palDrag) { palDropNow(); return; }
   if (!edDrag) return;
   const d = edDrag, w = words[selected]; edDrag = null; edSnap = null;
+  if (d.lifted) { ghostHide(); document.body.style.cursor = ""; }
+  if (d.lifted && d.out) {     // dropped off the editor: the clip goes, its time stays empty
+    w.phones.splice(d.h.j, 1); selPhone = Math.min(d.h.j, w.phones.length - 1); markDirty(); refreshEditor(); return;
+  }
   if (d.h.type === "move" && !d.moved && !wordLoop && w.phones[d.h.j]) play(w.phones[d.h.j].start - .06, phoneEnd(w, d.h.j) + .06);   // a click just plays the sound
   refreshEditor();
 });
 $("shapeBtns").addEventListener("click", e => {
-  const b = e.target.closest("button"), w = words[selected], p = w && (w.phones || [])[selPhone]; if (!b || b.disabled || !p) return;
+  const b = e.target.closest("button"), w = words[selected], p = w && (w.phones || [])[selPhone]; if (palSuppress || !b || !p) return;
   pushUndo();
   const k = b.dataset.k;
   const auto = autoOf(w)[selPhone].cls || "other";
