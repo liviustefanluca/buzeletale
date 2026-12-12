@@ -248,7 +248,7 @@
     <button class="btn" id="phAdd">+ Adaugă sunet</button>
     <button class="btn" id="phDel">− Șterge sunet</button>
   </div>
-  <div class="ed-tools ed-hint" style="padding-top:0">Trage liniile albe = întinde sunetele · trage START/FINAL = capetele cuvântului (cu ⇧ întinde toate sunetele) · click pe sunet = ascultă · click pe undă = redă de acolo</div>
+  <div class="ed-tools ed-hint" style="padding-top:0">Trage liniile albe = întinde sunetele · trage START/FINAL = capetele cuvântului (cu ⇧ întinde toate sunetele) · trage un sunet = îl muți · click pe sunet = ascultă · click pe undă = redă de acolo</div>
 </section>
 
 <script>
@@ -644,7 +644,13 @@ function applyEdDrag(dt, shift) {
   const w = words[selected], S = edDrag.S, h = edDrag.h, P = S.phones || [], n = P.length;
   w.start = S.start; w.end = S.end; w.phones = P.map(p => ({ ...p }));
   const ph = w.phones;
-  if (h.type === "ph") {
+  if (h.type === "move") {      // slide one sound; the sounds around it give or take the time
+    const j = h.j, a = P[j].start, b = j + 1 < n ? P[j + 1].start : S.end;
+    const lo = (j > 0 ? P[j - 1].start + .015 : -1e9) - a, hi = j + 1 < n ? (j + 2 < n ? P[j + 2].start : S.end) - .015 - b : 1e9;
+    const k = clamp(dt, lo, hi);
+    ph[j].start = a + k; if (j + 1 < n) ph[j + 1].start = b + k; else w.end = S.end + k;
+    if (j === 0) w.start = Math.min(S.start, ph[0].start);
+  } else if (h.type === "ph") {
     const j = h.j, lo = j > 0 ? P[j - 1].start + .015 : -1e9, hi = (j + 1 < n ? P[j + 1].start : S.end) - .015;
     ph[j].start = clamp(P[j].start + dt, lo, hi);
     if (j === 0) w.start = Math.min(S.start, ph[0].start);
@@ -860,7 +866,7 @@ addEventListener("mouseup", () => miniDrag = false);
 wc.addEventListener("mousedown", e => {
   if (ac.state === "suspended") ac.resume();
   const h = edHit(e.offsetX, e.offsetY), w = words[selected]; if (!h || !w) return;
-  if (h.type === "sel") { selPhone = h.j; refreshEditor(); if (!wordLoop) play(w.phones[h.j].start - .06, phoneEnd(w, h.j) + .06); return; }
+  if (h.type === "sel") { selPhone = h.j; edDrag = { h: { type: "move", j: h.j }, x: e.clientX, S: JSON.parse(JSON.stringify(w)), moved: false }; refreshEditor(); return; }
   if (h.type === "seek") { if (!wordLoop) play(h.t, w.end + .12); return; }
   if (h.type === "ph") selPhone = h.j;
   edDrag = { h, x: e.clientX, S: JSON.parse(JSON.stringify(w)), moved: false };
@@ -869,7 +875,7 @@ wc.addEventListener("mousedown", e => {
 wc.addEventListener("mousemove", e => {
   if (edDrag) return;
   edHover = edHit(e.offsetX, e.offsetY);
-  wc.style.cursor = !edHover ? "default" : edHover.type === "sel" ? "pointer" : edHover.type === "seek" ? "text" : "ew-resize";
+  wc.style.cursor = !edHover ? "default" : edHover.type === "sel" ? "grab" : edHover.type === "seek" ? "text" : "ew-resize";
 });
 wc.addEventListener("mouseleave", () => edHover = null);
 addEventListener("mousemove", e => {
@@ -878,7 +884,12 @@ addEventListener("mousemove", e => {
   if (!edDrag.moved) { if (Math.abs(dx) <= 2) return; edDrag.moved = true; pushUndo(); }
   applyEdDrag(dx / edW() * (edView.t1 - edView.t0), e.shiftKey); markDirty();
 });
-addEventListener("mouseup", () => { if (edDrag) { edDrag = null; refreshEditor(); } });
+addEventListener("mouseup", () => {
+  if (!edDrag) return;
+  const d = edDrag, w = words[selected]; edDrag = null;
+  if (d.h.type === "move" && !d.moved && !wordLoop && w.phones[d.h.j]) play(w.phones[d.h.j].start - .06, phoneEnd(w, d.h.j) + .06);   // a click just plays the sound
+  refreshEditor();
+});
 $("shapeBtns").addEventListener("click", e => {
   const b = e.target.closest("button"), w = words[selected], p = w && (w.phones || [])[selPhone]; if (!b || b.disabled || !p) return;
   pushUndo();
