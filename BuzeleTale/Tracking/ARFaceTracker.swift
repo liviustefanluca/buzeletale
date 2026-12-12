@@ -22,7 +22,6 @@ final class ARFaceTracker: NSObject, FaceTracking, ARSessionDelegate {
     private var sceneView: ARSCNView?
     private var running = false
     private let lipsMirror = LipsMirrorRenderer()
-    private let tongueTracker = TongueTracker()
 
     // MARK: FaceTracking
 
@@ -111,14 +110,9 @@ final class ARFaceTracker: NSObject, FaceTracking, ARSessionDelegate {
         for anchor in frame.anchors {
             guard let face = anchor as? ARFaceAnchor, face.isTracked else { continue }
             sample = Self.makeSample(from: face)
-            if let dir = tongueTracker.update(frame: frame, face: face, tongueOut: sample.tongueOut ?? 0) {
-                sample.tongueX = dir.x
-                sample.tongueY = dir.y
-            }
             trackedFace = face
             break
         }
-        if trackedFace == nil { tongueTracker.reset() }
         lipsMirror.process(frame: frame, face: trackedFace)
 
         DispatchQueue.main.async { [weak self] in

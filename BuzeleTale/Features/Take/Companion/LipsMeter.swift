@@ -14,22 +14,16 @@ struct LipShape: Equatable {
     var thin: Double
     /// Tongue sticking out past the lips.
     var tongue: Double
-    /// Where the tongue points on screen: +x right, +y down, -1...1. (0, 0) is straight out.
-    var tongueX: Double = 0
-    var tongueY: Double = 0
 
     static let rest = LipShape(open: 0, smile: 0, pucker: 0, funnel: 0, thin: 0)
 
-    init(open: Double, smile: Double, pucker: Double, funnel: Double, thin: Double,
-         tongue: Double = 0, tongueX: Double = 0, tongueY: Double = 0) {
+    init(open: Double, smile: Double, pucker: Double, funnel: Double, thin: Double, tongue: Double = 0) {
         self.open = open
         self.smile = smile
         self.pucker = pucker
         self.funnel = funnel
         self.thin = thin
         self.tongue = tongue
-        self.tongueX = tongueX
-        self.tongueY = tongueY
     }
 
     init(_ s: FaceSample) {
@@ -39,9 +33,7 @@ struct LipShape: Equatable {
                   pucker: c(s.mouthPucker),
                   funnel: c(s.mouthFunnel),
                   thin: c(max(s.mouthPress, s.mouthRoll)),
-                  tongue: c(s.tongueOut ?? 0),
-                  tongueX: Double(max(-1, min(1, s.tongueX ?? 0))),
-                  tongueY: Double(max(-1, min(1, s.tongueY ?? 0))))
+                  tongue: c(s.tongueOut ?? 0))
     }
 
     func blended(toward target: LipShape, by k: Double) -> LipShape {
@@ -51,9 +43,8 @@ struct LipShape: Equatable {
                         pucker: mix(pucker, target.pucker),
                         funnel: mix(funnel, target.funnel),
                         thin: mix(thin, target.thin),
-                        tongue: mix(tongue, target.tongue),
-                        tongueX: mix(tongueX, target.tongueX),
-                        tongueY: mix(tongueY, target.tongueY))
+                        // The tongue blend shape is noisy: follow it more slowly than the lips.
+                        tongue: tongue + (target.tongue - tongue) * k * 0.5)
     }
 }
 
@@ -104,9 +95,7 @@ struct LipsMeter: View {
             }
             func drawTongue(_ tongue: LipsGeometry.Tongue) {
                 let tongueColor = tracked ? Color(hex: "#F2608A") : Color(white: 0.55)
-                // A capsule along the tongue's center line, so it can point any way.
-                c.stroke(tongue.spine, with: .color(tongueColor),
-                         style: StrokeStyle(lineWidth: tongue.halfWidth * 2, lineCap: .round))
+                c.fill(tongue.shape, with: .color(tongueColor))
                 // Groove down the middle and a little shine near the tip.
                 c.stroke(tongue.groove, with: .color(.black.opacity(0.22)),
                          style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
@@ -114,17 +103,11 @@ struct LipsMeter: View {
                        with: .color(.white.opacity(0.35)))
             }
 
-            // The tongue comes out from between the lips: the lip it slides past covers its root.
+            // The tongue comes out from between the lips over the lower lip; the upper lip covers its root.
             if let tongue = g.tongue {
-                if tongue.pointsUp {
-                    drawUpper()
-                    drawTongue(tongue)
-                    drawLower()
-                } else {
-                    drawLower()
-                    drawTongue(tongue)
-                    drawUpper()
-                }
+                drawLower()
+                drawTongue(tongue)
+                drawUpper()
             } else {
                 drawUpper()
                 drawLower()
@@ -151,13 +134,10 @@ struct LipsGeometry {
     let lower: Path
     let inner: Path
     struct Tongue {
-        /// Center line from inside the mouth to the tip; stroked with round caps.
-        let spine: Path
+        /// Rounded "U" from between the lips down over the lower lip.
+        let shape: Path
         let groove: Path
-        let halfWidth: CGFloat
         let shine: CGPoint
-        /// Pointing up it slides out over the upper lip, so the lower lip covers its root instead.
-        let pointsUp: Bool
     }
 
     /// Present only when the tongue is out; drawn over the lips.
@@ -245,31 +225,25 @@ struct LipsGeometry {
         lower.closeSubpath()
         self.lower = lower
 
-        // Tongue: from inside the mouth out to the tip. Straight out it lies over the lower lip;
-        // pointing up it covers the upper lip, sideways it reaches past a corner.
-        if tongueOut > 0.08 {
-            let halfW = min(w * 0.4, 6.5 + 2 * tongueOut)
-            // Root on the line between the lips, so whichever lip covers it hides where it starts.
-            let root = CGPoint(x: center.x, y: (innerTop + innerBottom) / 2)
-            let reach = (innerBottom - root.y) + lowerThickness * 0.45 + 9 * tongueOut
-            let tx = CGFloat(s.tongueX)
-            let ty = CGFloat(s.tongueY)
-            // Down stretches a little; up swings the tip above the root.
-            let dy = ty >= 0 ? reach * (1 + 0.35 * ty) : reach * (1 + 1.9 * ty)
-            let dx = tx * w * 0.7
-            let tipCenter = CGPoint(x: root.x + dx, y: root.y + dy)
-            // Bend: the tongue leaves the mouth straight down, then curves toward the tip.
-            let bend = CGPoint(x: root.x + dx * 0.2, y: root.y + max(dy, reach * 0.3) * 0.55)
-            var spine = Path()
-            spine.move(to: root)
-            spine.addQuadCurve(to: tipCenter, control: bend)
+        // Tongue: a rounded "U" from the line between the lips down over the lower lip,
+        // longer the further it is out. Its top sits under the upper lip, which is drawn after it.
+        if tongueOut > 0.12 {
+            let half = min(w * 0.42, 7 + 3 * tongueOut)
+            let top = (innerTop + innerBottom) / 2 - 2
+            let tip = innerBottom + lowerThickness * 0.5 + 12 * tongueOut
+            var shape = Path()
+            shape.move(to: CGPoint(x: center.x - half, y: top))
+            shape.addLine(to: CGPoint(x: center.x - half, y: max(top, tip - half)))
+            shape.addCurve(to: CGPoint(x: center.x + half, y: max(top, tip - half)),
+                           control1: CGPoint(x: center.x - half, y: tip + half * 0.33),
+                           control2: CGPoint(x: center.x + half, y: tip + half * 0.33))
+            shape.addLine(to: CGPoint(x: center.x + half, y: top))
+            shape.closeSubpath()
             var groove = Path()
-            groove.move(to: root)
-            groove.addQuadCurve(to: CGPoint(x: root.x + dx * 0.6, y: root.y + dy * 0.6),
-                                control: CGPoint(x: bend.x, y: (root.y + bend.y) / 2))
-            tongue = Tongue(spine: spine, groove: groove, halfWidth: halfW,
-                            shine: CGPoint(x: tipCenter.x + halfW * 0.35, y: tipCenter.y - halfW * 0.2),
-                            pointsUp: ty < -0.3)
+            groove.move(to: CGPoint(x: center.x, y: top + 2))
+            groove.addLine(to: CGPoint(x: center.x, y: top + (tip - top) * 0.6))
+            tongue = Tongue(shape: shape, groove: groove,
+                            shine: CGPoint(x: center.x + half * 0.45, y: tip - half * 0.55))
         } else {
             tongue = nil
         }

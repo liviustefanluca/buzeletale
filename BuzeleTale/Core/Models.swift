@@ -82,10 +82,6 @@ struct FaceSample: Codable, Hashable {
     var roll: Float
     /// ARKit tongueOut, 0...1. Optional so takes and references saved before it still decode.
     var tongueOut: Float? = nil
-    /// Where the tongue tip points as seen on the mirrored screen (+x right, +y down, about -1...1),
-    /// from the depth map. nil when the tongue is in or could not be found.
-    var tongueX: Float? = nil
-    var tongueY: Float? = nil
 
     static let empty = FaceSample(t: 0, tracked: false, jawOpen: 0, mouthClose: 0, mouthFunnel: 0,
                                   mouthPucker: 0, mouthSmile: 0, mouthPress: 0, mouthRoll: 0,
