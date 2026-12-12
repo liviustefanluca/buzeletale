@@ -49,6 +49,9 @@ struct Song: Codable, Hashable, Identifiable {
     var prepSeconds: TimeInterval = 3
     /// Seconds of music after takeEnd before the music ducks under the results screen (the video's end card sits here).
     var tailSeconds: TimeInterval = 2.5
+    /// Optional photo shown behind the cover, and the artist logo drawn in a circle on top.
+    var backgroundURL: URL?
+    var logoURL: URL?
 
     var allWords: [LyricWord] { lines.flatMap(\.words) }
     /// Words whose start falls inside the take section.

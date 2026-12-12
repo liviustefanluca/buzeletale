@@ -11,7 +11,9 @@ import Foundation
 ///       "lrc": "demo-buzele.lrc",
 ///       "takeStart": 4.2,                   // optional, seconds
 ///       "takeEnd": 26.11,                   // optional, seconds
-///       "coverHex": "#FF2D6F"               // optional
+///       "coverHex": "#FF2D6F",              // optional
+///       "background": "demo-buzele-bg.jpg", // optional photo behind the cover
+///       "logo": "demo-buzele-logo.png"      // optional artist logo, shown in a circle
 ///     }
 struct SongManifest: Codable, Hashable {
     var id: String
@@ -27,6 +29,9 @@ struct SongManifest: Codable, Hashable {
     var words: String?
     var prepSeconds: TimeInterval?
     var tailSeconds: TimeInterval?
+    /// Optional cover artwork: a background photo and an artist logo (image files next to the manifest).
+    var background: String?
+    var logo: String?
 }
 
 /// Bundled songs (`song-*.json` in the app bundle) plus songs the team drops into the app's
@@ -107,7 +112,22 @@ final class SongLibrary: SongLibraryProviding {
         let lrc = dir.appendingPathComponent(manifest.lrc)
         let vocal = manifest.vocal.map { dir.appendingPathComponent($0) }
         let wordsURL = manifest.words.map { dir.appendingPathComponent($0) }
-        return makeSong(manifest: manifest, audio: audio, vocal: vocal, lrc: lrc, wordsJSON: wordsURL)
+        guard var song = makeSong(manifest: manifest, audio: audio, vocal: vocal, lrc: lrc, wordsJSON: wordsURL) else {
+            return nil
+        }
+        let fm = FileManager.default
+        func existing(_ name: String?) -> URL? {
+            guard let name else { return nil }
+            let u = dir.appendingPathComponent(name)
+            guard fm.fileExists(atPath: u.path) else {
+                print("[SongLibrary] \(manifest.id): missing image \(name)")
+                return nil
+            }
+            return u
+        }
+        song.backgroundURL = existing(manifest.background)
+        song.logoURL = existing(manifest.logo)
+        return song
     }
 
     private struct AlignedWords: Decodable {

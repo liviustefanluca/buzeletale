@@ -38,39 +38,87 @@ enum HomeFormat {
     }
 }
 
-/// Square neon cover tile: gradient from the song's color, lips glyph and the title's initial.
+/// Square neon cover tile: gradient from the song's color, lips glyph and the title's initial,
+/// or the song's background photo and artist logo when the manifest names them.
 struct HomeCoverTile: View {
     let song: Song
     var size: CGFloat = 84
     var corner: CGFloat = 22
 
     private var color: Color { Color(hex: song.coverHex) }
-    private var initial: String {
-        song.title.first.map { String($0).uppercased() } ?? "♪"
+
+    var body: some View {
+        SongCoverArt(song: song, glyphSize: size * 0.38, initialSize: size * 0.62,
+                     logoSize: size * 0.7, glow: size * 0.12,
+                     glyphOffset: CGSize(width: -size * 0.08, height: -size * 0.06))
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .stroke(color.opacity(0.6), lineWidth: 1)
+            )
+            .shadow(color: color.opacity(0.35), radius: 14)
     }
+}
+
+/// Cover art that fills its frame: background photo (or the neon gradient) with the logo
+/// (or the lips glyph and the title's initial) on top. The caller sets the frame and clip.
+struct SongCoverArt: View {
+    let song: Song
+    var glyphSize: CGFloat
+    var initialSize: CGFloat
+    var logoSize: CGFloat
+    var glow: CGFloat
+    var glyphOffset: CGSize = .zero
+
+    private var color: Color { Color(hex: song.coverHex) }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(LinearGradient(colors: [color, color.opacity(0.35), Color.black],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-            Text(initial)
-                .font(Theme.display(size * 0.62))
-                .foregroundStyle(.white.opacity(0.18))
-                .offset(x: size * 0.18, y: size * 0.12)
-            Image(systemName: "mouth.fill")
-                .font(.system(size: size * 0.38, weight: .black))
-                .foregroundStyle(.white)
-                .shadow(color: color, radius: size * 0.12)
-                .offset(x: -size * 0.08, y: -size * 0.06)
+            if let bg = SongArtworkCache.image(song.backgroundURL) {
+                Color.black
+                    .overlay(Image(uiImage: bg).resizable().scaledToFill())
+                    .clipped()
+                LinearGradient(colors: [color.opacity(0.22), .clear, .black.opacity(0.45)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            } else {
+                LinearGradient(colors: [color, color.opacity(0.35), Color.black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+
+            if let logo = SongArtworkCache.image(song.logoURL) {
+                Image(uiImage: logo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: logoSize, height: logoSize)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: max(1, logoSize * 0.02)))
+                    .shadow(color: color, radius: glow)
+            } else {
+                Text(song.title.first.map { String($0).uppercased() } ?? "♪")
+                    .font(Theme.display(initialSize))
+                    .foregroundStyle(.white.opacity(song.backgroundURL == nil ? 0.18 : 0.12))
+                    .offset(x: initialSize * 0.29, y: initialSize * 0.19)
+                Image(systemName: "mouth.fill")
+                    .font(.system(size: glyphSize, weight: .black))
+                    .foregroundStyle(.white)
+                    .shadow(color: color, radius: glow)
+                    .offset(glyphOffset)
+            }
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .stroke(color.opacity(0.6), lineWidth: 1)
-        )
-        .shadow(color: color.opacity(0.35), radius: 14)
+    }
+}
+
+/// Decoded cover images, kept so list scrolling does not re-read files.
+enum SongArtworkCache {
+    private static let cache = NSCache<NSURL, UIImage>()
+
+    static func image(_ url: URL?) -> UIImage? {
+        guard let url else { return nil }
+        if let hit = cache.object(forKey: url as NSURL) { return hit }
+        guard let img = UIImage(contentsOfFile: url.path) else { return nil }
+        cache.setObject(img, forKey: url as NSURL)
+        return img
     }
 }
 

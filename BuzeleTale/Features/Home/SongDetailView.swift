@@ -61,19 +61,8 @@ struct SongDetailView: View {
 
     private var coverHeader: some View {
         VStack(alignment: .leading, spacing: 18) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 34, style: .continuous)
-                    .fill(LinearGradient(colors: [color, color.opacity(0.35), .black],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                Text(song.title.first.map { String($0).uppercased() } ?? "♪")
-                    .font(Theme.display(220))
-                    .foregroundStyle(.white.opacity(0.1))
-                    .offset(x: 70, y: 20)
-                Image(systemName: "mouth.fill")
-                    .font(.system(size: 92, weight: .black))
-                    .foregroundStyle(.white)
-                    .shadow(color: color, radius: 28)
-            }
+            SongCoverArt(song: song, glyphSize: 92, initialSize: 220, logoSize: 150, glow: 28)
+            .frame(maxWidth: .infinity)
             .frame(height: 240)
             .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).stroke(color.opacity(0.6), lineWidth: 1))
