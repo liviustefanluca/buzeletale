@@ -10,6 +10,8 @@ struct PlayerAppView: View {
     @State private var paths: [Tab: [Route]] = [:]
     @State private var searchFocusTick = 0
     @State private var topInset: CGFloat = 0
+    @StateObject private var duel = DuelSession()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -45,6 +47,22 @@ struct PlayerAppView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
         .environment(state)
+        .environmentObject(duel)
+        // Duels: pick, wait, incoming challenge, battle and results all live in one cover.
+        .fullScreenCover(isPresented: Binding(get: { duel.stage != .idle }, set: { shown in
+            if !shown { duel.dismissFailure() }
+        })) {
+            DuelRootView(duel: duel)
+                .presentationBackground(.clear)
+        }
+        .onAppear { duel.startDiscovery() }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: duel.startDiscovery()
+            case .background: duel.stopDiscovery()
+            default: break
+            }
+        }
         .environment(\.openProfileTab) {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { tab = .profile }
         }

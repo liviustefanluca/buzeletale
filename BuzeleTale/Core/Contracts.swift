@@ -25,6 +25,8 @@ protocol FaceTracking: AnyObject {
     func makePreviewView() -> UIView
     /// Small square, mirrored live close-up of the tracked lips. Updates only while on screen.
     func makeLipsMirrorView() -> UIView
+    /// Called on a background queue with each rendered lips close-up (only while the close-up view is on screen).
+    var onLipsImage: ((CGImage) -> Void)? { get set }
 }
 
 // MARK: Scoring (Scoring/)
@@ -59,6 +61,14 @@ struct LiveOverlaySpec {
     var endCardSongTime: TimeInterval
     /// Frames from this song time on wait for `overlayFinish` (the last verdicts and the final score).
     var holdFrom: TimeInterval
+    /// Battle: the opponent fills the top half of each frame, with their handle and live score.
+    var duel: DuelOverlaySpec? = nil
+}
+
+struct DuelOverlaySpec {
+    var rivalHandle: String
+    /// Newest decoded frame of the opponent's camera.
+    var rivalFrames: RivalFrames
 }
 
 /// A finished recording.
@@ -80,6 +90,12 @@ protocol TakeRecording: AnyObject {
     func overlayUpdate(results: [WordResult], ticks: [ScoreTick]?)
     /// Thread-safe. The final score for the end card; releases the frames held from `holdFrom`.
     func overlayFinish(log: TakeLog, rank: Int?)
+    /// Thread-safe. Battle: the opponent's new verdicts (in order) and, when they changed, their score ticks.
+    func overlayRivalUpdate(results: [WordResult], ticks: [ScoreTick]?)
+    /// Thread-safe. Battle: releases the frames held from `holdFrom` (the end card waits for the opponent).
+    func overlayRelease()
+    /// Thread-safe. Battle end card: winner and both final scores.
+    func overlayFinishDuel(log: TakeLog, rivalScore: Int)
     /// Finish writing.
     func finish() async throws -> RecordedTake
 }

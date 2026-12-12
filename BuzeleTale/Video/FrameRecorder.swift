@@ -40,6 +40,8 @@ final class FrameRecorder: TakeRecording {
     static let minFrameSpacing: TimeInterval = 1.0 / 30.0 - 0.004
     /// How long (song time) a frame waits for the verdicts of its moment before the overlay is drawn.
     static let overlayDelay: TimeInterval = 0.2
+    /// Battle: how long a frame waits for the opponent's picture of the same moment (network delay and jitter).
+    static let duelDelay: TimeInterval = 0.35
     /// Most frames kept waiting (about 8 MB each). Past this the oldest is drawn without waiting.
     static let maxWaitingFrames = 24
 
@@ -63,6 +65,7 @@ final class FrameRecorder: TakeRecording {
     private var firstSongTime: TimeInterval?
     private var lastAcceptedSongTime: TimeInterval = -.greatestFiniteMagnitude
     private var liveInput: AVAssetWriterInput?
+    private var statDropped = 0
 
     // Touched only on `renderQueue` (after start()).
     private var writer: AVAssetWriter?
@@ -79,9 +82,15 @@ final class FrameRecorder: TakeRecording {
     private var overlay: LiveOverlayRenderer?
     private var overlayFailed = false
     private var overlayFinal: (log: TakeLog, rank: Int?)?
+    private var duelFinal: (log: TakeLog, rivalScore: Int)?
+    /// Battle: held frames go out without waiting for the end card.
+    private var released = false
+    private var earlyRival: [WordResult] = []
+    private var rivalTicks: [ScoreTick] = []
     private var earlyResults: [WordResult] = []
     private var latestTicks: [ScoreTick] = []
-    private var waiting: [(buffer: CVPixelBuffer, songTime: TimeInterval, pts: CMTime)] = []
+    /// `host`: when the camera frame came in (CACurrentMediaTime), to find the opponent's matching picture.
+    private var waiting: [(buffer: CVPixelBuffer, songTime: TimeInterval, pts: CMTime, host: TimeInterval)] = []
     /// Clean camera picture of the last frame (before the overlay), repeated under the end card.
     private var lastCamera: CVPixelBuffer?
 
@@ -142,6 +151,10 @@ final class FrameRecorder: TakeRecording {
             self.overlay = nil
             self.overlayFailed = false
             self.overlayFinal = nil
+            self.duelFinal = nil
+            self.released = false
+            self.earlyRival = []
+            self.rivalTicks = []
             self.earlyResults = []
             self.latestTicks = []
             self.waiting = []
@@ -161,6 +174,7 @@ final class FrameRecorder: TakeRecording {
     func append(_ pixelBuffer: CVPixelBuffer, songTime: TimeInterval) {
         lock.lock()
         guard accepting, !frameInFlight, liveInput?.isReadyForMoreMediaData ?? false else {
+            if accepting, songTime - lastAcceptedSongTime >= Self.minFrameSpacing { statDropped += 1 }
             lock.unlock()
             return
         }
@@ -175,9 +189,12 @@ final class FrameRecorder: TakeRecording {
         lock.unlock()
 
         let pts = CMTime(seconds: songTime - first, preferredTimescale: 600)
+        let host = CACurrentMediaTime()
         // The ARKit buffer is held only until this block has rendered it (at most one frame in flight).
         renderQueue.async { [self] in
-            self.render(pixelBuffer, at: pts)
+            let started = CACurrentMediaTime()
+            self.render(pixelBuffer, at: pts, host: host)
+            self.noteRender(CACurrentMediaTime() - started)
             self.lock.lock()
             self.frameInFlight = false
             self.lock.unlock()
@@ -206,6 +223,44 @@ final class FrameRecorder: TakeRecording {
             self.overlayFinal = (log, rank)
             if let overlay = self.overlay {
                 Self.inTransaction { overlay.composer.finish(log: log, rank: rank) }
+            }
+            self.writeWaitingFrames(flush: false)
+        }
+    }
+
+    func overlayRivalUpdate(results: [WordResult], ticks: [ScoreTick]?) {
+        guard !results.isEmpty || ticks != nil else { return }
+        renderQueue.async { [self] in
+            guard self.overlaySpec?.duel != nil else { return }
+            if let ticks { self.rivalTicks = ticks }
+            if let overlay = self.overlay, let rival = overlay.rival {
+                Self.inTransaction {
+                    for result in results {
+                        rival.add(result)
+                        overlay.composer.setRivalScore(rival.score, at: result.decidedAt)
+                    }
+                    if ticks != nil { rival.setTicks(self.rivalTicks) }
+                }
+            } else {
+                self.earlyRival.append(contentsOf: results)
+            }
+        }
+    }
+
+    func overlayRelease() {
+        renderQueue.async { [self] in
+            guard self.overlaySpec != nil else { return }
+            self.released = true
+            self.writeWaitingFrames(flush: false)
+        }
+    }
+
+    func overlayFinishDuel(log: TakeLog, rivalScore: Int) {
+        renderQueue.async { [self] in
+            guard self.overlaySpec?.duel != nil, self.duelFinal == nil else { return }
+            self.duelFinal = (log, rivalScore)
+            if let overlay = self.overlay {
+                Self.inTransaction { overlay.composer.finishDuel(log: log, rivalScore: rivalScore) }
             }
             self.writeWaitingFrames(flush: false)
         }
@@ -255,6 +310,29 @@ final class FrameRecorder: TakeRecording {
         return firstSongTime
     }
 
+    // Render timing, logged every 3 s (renderQueue only).
+    private var statFrames = 0
+    private var statTime: TimeInterval = 0
+    private var statStart: TimeInterval = 0
+
+    private func noteRender(_ duration: TimeInterval) {
+        let now = CACurrentMediaTime()
+        if statStart == 0 { statStart = now }
+        statFrames += 1
+        statTime += duration
+        guard now - statStart >= 3 else { return }
+        lock.lock()
+        let dropped = statDropped
+        statDropped = 0
+        lock.unlock()
+        NSLog("%@", String(format: "[FrameRecorder] %.1f fps recorded, render %.1f ms, %d dropped, %d waiting",
+                           Double(statFrames) / (now - statStart), statTime / Double(statFrames) * 1000,
+                           dropped, waiting.count))
+        statFrames = 0
+        statTime = 0
+        statStart = now
+    }
+
     private static func inTransaction(_ body: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -264,7 +342,7 @@ final class FrameRecorder: TakeRecording {
 
     // MARK: Rendering (renderQueue only)
 
-    private func render(_ source: CVPixelBuffer, at pts: CMTime) {
+    private func render(_ source: CVPixelBuffer, at pts: CMTime, host: TimeInterval) {
         guard !finishing, let writer, let input, let adaptor, writer.status == .writing else { return }
         guard overlaySpec != nil || input.isReadyForMoreMediaData else { return }
         let newest = waiting.last?.pts ?? lastPresentationTime
@@ -276,7 +354,13 @@ final class FrameRecorder: TakeRecording {
         }
 
         guard let output = makeOutputBuffer(pool: adaptor.pixelBufferPool) else { return }
-        let image = Self.portraitImage(from: CIImage(cvPixelBuffer: source))
+        let image: CIImage
+        if overlaySpec?.duel != nil {
+            // The opponent's half goes in when the frame is written: their matching picture may still be on its way.
+            image = Self.splitImage(mine: CIImage(cvPixelBuffer: source), rival: nil)
+        } else {
+            image = Self.portraitImage(from: CIImage(cvPixelBuffer: source))
+        }
         do {
             let destination = CIRenderDestination(pixelBuffer: output)
             destination.colorSpace = colorSpace
@@ -298,7 +382,7 @@ final class FrameRecorder: TakeRecording {
         let first = firstSongTime ?? 0
         lock.unlock()
         if overlay == nil, !overlayFailed { makeOverlay(spec: spec, firstSongTime: first) }
-        waiting.append((output, first + pts.seconds, pts))
+        waiting.append((output, first + pts.seconds, pts, host))
         writeWaitingFrames(flush: false)
     }
 
@@ -306,13 +390,27 @@ final class FrameRecorder: TakeRecording {
         var made: LiveOverlayRenderer?
         Self.inTransaction {
             let composer = OverlayComposer(song: spec.song, handle: spec.handle, firstSongTime: firstSongTime,
-                                           endCardStart: spec.endCardSongTime - firstSongTime)
+                                           endCardStart: spec.endCardSongTime - firstSongTime,
+                                           rivalHandle: spec.duel?.rivalHandle)
+            var rival: OverlayComposer?
+            if let duel = spec.duel {
+                let panel = OverlayComposer(song: spec.song, handle: duel.rivalHandle, firstSongTime: firstSongTime,
+                                            endCardStart: spec.endCardSongTime - firstSongTime, rivalPanel: true)
+                for result in earlyRival {
+                    panel.add(result)
+                    composer.setRivalScore(panel.score, at: result.decidedAt)
+                }
+                panel.setTicks(rivalTicks)
+                rival = panel
+            }
             for result in earlyResults { composer.add(result) }
             composer.setTicks(latestTicks)
             if let final = overlayFinal { composer.finish(log: final.log, rank: final.rank) }
-            made = LiveOverlayRenderer(composer: composer)
+            if let final = duelFinal { composer.finishDuel(log: final.log, rivalScore: final.rivalScore) }
+            made = LiveOverlayRenderer(composer: composer, rival: rival)
         }
         earlyResults = []
+        earlyRival = []
         if let made {
             overlay = made
         } else {
@@ -329,14 +427,17 @@ final class FrameRecorder: TakeRecording {
             if !flush {
                 let newest = waiting.last?.songTime ?? head.songTime
                 let crowded = waiting.count > Self.maxWaitingFrames
-                let held = head.songTime >= spec.holdFrom && overlayFinal == nil
-                let early = newest - head.songTime < Self.overlayDelay
+                let held = head.songTime >= spec.holdFrom && overlayFinal == nil && duelFinal == nil && !released
+                // A battle frame also waits for the opponent's picture of the same moment.
+                let delay = spec.duel != nil ? Self.duelDelay : Self.overlayDelay
+                let early = newest - head.songTime < delay
                 if (held || early) && !crowded { return }
                 guard input?.isReadyForMoreMediaData ?? false else { return }
             } else if !waitUntilReady() {
                 return
             }
             waiting.removeFirst()
+            if spec.duel != nil { drawRival(into: head.buffer, capturedAt: head.host) }
             if flush, waiting.isEmpty { lastCamera = copyOf(head.buffer) }
             if let overlay, !overlayFailed {
                 if !overlay.draw(onto: head.buffer, at: head.pts.seconds) {
@@ -411,6 +512,42 @@ final class FrameRecorder: TakeRecording {
                                 attrs as CFDictionary, &buffer)
         }
         return buffer
+    }
+
+    /// Puts the opponent's picture filmed at the same moment into the top half of a waiting battle frame.
+    private func drawRival(into buffer: CVPixelBuffer, capturedAt host: TimeInterval) {
+        guard let duel = overlaySpec?.duel, let picture = duel.rivalFrames.picture(capturedAt: host) else { return }
+        let half = CGFloat(Self.outputHeight) / 2
+        let top = CGRect(x: 0, y: half, width: CGFloat(Self.outputWidth), height: half)
+        let destination = CIRenderDestination(pixelBuffer: buffer)
+        destination.colorSpace = colorSpace
+        let image = Self.fill(CIImage(cvPixelBuffer: picture), into: top)
+        _ = try? Self.sharedContext.startTask(toRender: image, from: top, to: destination, at: top.origin)
+            .waitUntilCompleted()
+    }
+
+    /// Battle frame: the opponent fills the top half, my camera the bottom half (both aspect fill).
+    static func splitImage(mine source: CIImage, rival: CVPixelBuffer?) -> CIImage {
+        let width = CGFloat(outputWidth), half = CGFloat(outputHeight) / 2
+        // Core Image's origin is bottom-left: y 0..half is the bottom half.
+        let me = fill(source.oriented(cameraOrientation), into: CGRect(x: 0, y: 0, width: width, height: half))
+        let top = CGRect(x: 0, y: half, width: width, height: half)
+        let them = rival.map { fill(CIImage(cvPixelBuffer: $0), into: top) }
+            ?? CIImage(color: CIColor(red: 0.07, green: 0.05, blue: 0.09)).cropped(to: top)
+        return them.composited(over: me)
+            .cropped(to: CGRect(x: 0, y: 0, width: width, height: CGFloat(outputHeight)))
+    }
+
+    /// Aspect-fills `image` into `rect` (center crop).
+    private static func fill(_ image: CIImage, into rect: CGRect) -> CIImage {
+        let extent = image.extent
+        var out = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        let scale = max(rect.width / extent.width, rect.height / extent.height)
+        out = out.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let dx = (extent.width * scale - rect.width) / 2
+        let dy = (extent.height * scale - rect.height) / 2
+        out = out.transformed(by: CGAffineTransform(translationX: rect.minX - dx, y: rect.minY - dy))
+        return out.cropped(to: rect)
     }
 
     /// Rotates and mirrors the sensor image to portrait, then aspect-fills (center crop) to 1080x1920

@@ -40,6 +40,7 @@ final class AuthSession {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        Self.applyAutoLogin(defaults)
         isSignedIn = defaults.bool(forKey: Self.signedInKey)
         provider = defaults.string(forKey: Self.providerKey).flatMap(Provider.init(rawValue:))
     }
@@ -75,6 +76,17 @@ final class AuthSession {
     }
 
     // MARK: Private
+
+    /// Stage setup for a second phone: launching with `-autoLoginHandle iulian [-autoLoginProvider tiktok]`
+    /// (for example `devicectl device process launch ... -- -autoLoginHandle iulian`) signs in with that
+    /// handle and saves it, so later plain launches stay signed in.
+    private static func applyAutoLogin(_ defaults: UserDefaults) {
+        guard let handle = defaults.string(forKey: "autoLoginHandle"), !handle.isEmpty else { return }
+        let provider = defaults.string(forKey: "autoLoginProvider").flatMap(Provider.init(rawValue:)) ?? .tiktok
+        Services.profile.handle = handle
+        defaults.set(provider.rawValue, forKey: providerKey)
+        defaults.set(true, forKey: signedInKey)
+    }
 
     private func fakeNetwork(seconds: Double = 0.9) async {
         try? await Task.sleep(for: .seconds(seconds))

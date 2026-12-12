@@ -16,6 +16,11 @@ final class ARFaceTracker: NSObject, FaceTracking, ARSessionDelegate {
 
     var isSupported: Bool { ARFaceTrackingConfiguration.isSupported }
 
+    var onLipsImage: ((CGImage) -> Void)? {
+        get { lipsMirror.onImage }
+        set { lipsMirror.onImage = newValue }
+    }
+
     private var _onFrame: ((CVPixelBuffer, TimeInterval) -> Void)?
     private let frameLock = NSLock()
     private let delegateQueue = DispatchQueue(label: "ro.buzeletale.arsession", qos: .userInteractive)

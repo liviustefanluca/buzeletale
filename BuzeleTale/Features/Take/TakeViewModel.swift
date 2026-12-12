@@ -16,6 +16,8 @@ final class TakeViewModel: ObservableObject {
     enum Phase: Equatable {
         case preparing
         case calibrating
+        /// Battle only: calibrated, waiting for the opponent and the shared start.
+        case waitingForRival
         case live
         case finishing
         case results
@@ -74,6 +76,8 @@ final class TakeViewModel: ObservableObject {
     let leadIn: TimeInterval
     let tracker: FaceTracking
     let ghost: GhostRun?
+    /// The live opponent link (battle mode only).
+    let duel: DuelSession?
     let handle: String
     /// #1 on the board before this take.
     let rival: Rival?
@@ -91,6 +95,8 @@ final class TakeViewModel: ObservableObject {
     @Published private(set) var popups: [Popup] = []
     @Published private(set) var judgements: [Int: Judgement] = [:]
     @Published private(set) var ghostPassCount = 0
+    /// Battle: the opponent's pop-ups, shown on their half.
+    @Published private(set) var rivalPopups: [Popup] = []
     @Published var showExitConfirm = false
 
     // Results
@@ -101,7 +107,9 @@ final class TakeViewModel: ObservableObject {
     @Published private(set) var maxCombo = 0
     @Published private(set) var counts = Counts()
     @Published private(set) var exportProgress: Double = 0
-    @Published private(set) var exportState: ExportState = .idle
+    @Published private(set) var exportState: ExportState = .idle {
+        didSet { if case .done = exportState { stopMusicForClip() } }
+    }
     @Published private(set) var photoSaveState: PhotoSaveState = .idle
     @Published private(set) var referenceSampleCount = 0
 
@@ -115,6 +123,11 @@ final class TakeViewModel: ObservableObject {
     private var loudness: LoudnessCurve = .flat
     private var reference: ReferenceTrack?
     private var recorder: TakeRecording?
+    /// Battle only: saves both players' video streams for the split-screen clip.
+    /// Battle: the opponent's score curve for the clip's top half, and the last verdict time passed on.
+    private var rivalTicks: [ScoreTick] = []
+    private var rivalTicksSent: TimeInterval = 0
+    private var lastRivalDecided: TimeInterval = 0
     private var ticksSentToVideo = 0
     private var recordingStartError: String?
     private var samples: [FaceSample] = []
@@ -133,10 +146,13 @@ final class TakeViewModel: ObservableObject {
     private var trackerStopped = false
     private var loopTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
+    /// Verdicts decided since the last sample, sent to the opponent.
+    private var decidedForDuel: [WordResult] = []
 
-    init(song: Song, mode: TakeMode) {
+    init(song: Song, mode: TakeMode, duel: DuelSession? = nil) {
         self.song = song
         self.mode = mode
+        self.duel = mode == .battle ? duel : nil
         self.takeLines = song.takeLines
         self.leadIn = max(0, song.takeStart - max(TakeViewModel.countdownSeconds, song.prepSeconds))
         self.tailEnd = song.takeEnd + song.tailSeconds
@@ -152,11 +168,14 @@ final class TakeViewModel: ObservableObject {
     }
 
     var isCompete: Bool { mode == .compete }
+    var isBattle: Bool { mode == .battle }
+    /// Compete and battle are scored; reference only records.
+    var isScored: Bool { mode != .reference }
 
     var showsCamera: Bool {
         guard tracker.isSupported else { return false }
         switch phase {
-        case .preparing, .calibrating, .live, .finishing: return true
+        case .preparing, .calibrating, .waitingForRival, .live, .finishing: return true
         default: return false
         }
     }
@@ -187,7 +206,10 @@ final class TakeViewModel: ObservableObject {
         tracker.onSample = Self.makeSampleHandler { [weak self] sample, host in
             self?.handle(sample, host: host)
         }
-        tracker.onFrame = Self.makeFrameHandler(sink)
+        tracker.onFrame = Self.makeFrameHandler(sink, video: duel?.videoSender)
+        if let sender = duel?.videoSender {
+            tracker.onLipsImage = { image in sender.sendMirror(image) }
+        }
         // Give the camera a moment to boot before warning about a missing face.
         lastTrackedHost = CACurrentMediaTime() + 1.0
         tracker.start()
@@ -220,6 +242,7 @@ final class TakeViewModel: ObservableObject {
             self.recorder = nil
             Task { _ = try? await recorder.finish() }
         }
+        duel?.videoSender.rivalFrames.setActive(false)
         UIApplication.shared.isIdleTimerDisabled = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -257,7 +280,7 @@ final class TakeViewModel: ObservableObject {
                 loudness = .flat
             }
         }
-        if mode == .compete {
+        if isScored {
             reference = Services.references?.reference(songId: song.id)
         }
 
@@ -288,6 +311,7 @@ final class TakeViewModel: ObservableObject {
         trackerStopped = true
         tracker.onSample = nil
         tracker.onFrame = nil
+        tracker.onLipsImage = nil
         tracker.stop()
     }
 
@@ -325,6 +349,12 @@ final class TakeViewModel: ObservableObject {
                 live = scorer.state
                 checkGhost(at: t)
             }
+            if let duel {
+                for r in decidedForDuel { duel.publish(judged: r) }
+                decidedForDuel.removeAll()
+                duel.publish(score: live.score, combo: live.combo, sync: live.sync,
+                             faceVisible: sample.tracked, lips: lipShape)
+            }
 
         default:
             break
@@ -333,36 +363,73 @@ final class TakeViewModel: ObservableObject {
 
     private func finishCalibration() {
         guard phase == .calibrating else { return }
-        if mode == .compete {
+        if isScored {
             let s = Services.makeScorer(song, loudness, reference)
             s.calibrate(neutral: neutral)
             scorer = s
             live = s.state
         }
-        startTake()
+        if let duel {
+            phase = .waitingForRival
+            duel.onStart = { [weak self] hostTime in self?.startTake(at: hostTime) }
+            duel.onRivalJudged = { [weak self] judgement, points in self?.rivalJudged(judgement, points: points) }
+            duel.onRivalState = { [weak self] state in self?.rivalState(state) }
+            duel.onRivalWord = { [weak self] result in self?.rivalWord(result) }
+            duel.markReady()
+        } else {
+            startTake()
+        }
+    }
+
+    /// The opponent's verdict, shown as a pop-up on their half.
+    private func rivalJudged(_ judgement: Judgement, points: Int) {
+        let popup = Popup(judgement: judgement,
+                          points: points,
+                          tilt: Double.random(in: -12...12),
+                          dx: CGFloat.random(in: -60...60),
+                          dy: CGFloat.random(in: -20...20))
+        rivalPopups.append(popup)
+        if rivalPopups.count > 3 { rivalPopups.removeFirst(rivalPopups.count - 3) }
+        let id = popup.id
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1000))
+            self?.rivalPopups.removeAll { $0.id == id }
+        }
     }
 
     // MARK: Take
 
-    private func startTake() {
+    /// `hostTime`: battle start shared with the opponent (CACurrentMediaTime clock); nil starts right away.
+    private func startTake(at hostTime: TimeInterval? = nil) {
+        guard !tornDown, phase == .calibrating || phase == .waitingForRival else { return }
         guard let player else {
             fail("Melodia nu e pregătită.")
             return
         }
         startedAt = Date()
 
-        if mode == .compete {
+        if mode == .compete || duel != nil {
             let rec = Services.makeRecorder()
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("take-\(UUID().uuidString).mp4")
             do {
-                let overlay = LiveOverlaySpec(song: song, handle: handle,
-                                              endCardSongTime: song.takeEnd + Self.endCardDelay,
+                let endCard = song.takeEnd + Self.endCardDelay
+                var overlay = LiveOverlaySpec(song: song, handle: handle, endCardSongTime: endCard,
                                               holdFrom: song.takeEnd)
+                if let duel {
+                    // Battle: the opponent fills the top half; the winner card waits for their final score,
+                    // so the camera stops where the card starts and the card plays over the last frame.
+                    overlay.duel = DuelOverlaySpec(rivalHandle: duel.rivalHandle, rivalFrames: duel.videoSender.rivalFrames)
+                    duel.videoSender.rivalFrames.setActive(true)
+                    rivalTicks = []
+                    rivalTicksSent = 0
+                    lastRivalDecided = 0
+                }
                 try rec.start(outputURL: url, overlay: overlay)
                 recorder = rec
                 let lo = max(leadIn + 0.5, song.takeStart - 2.0)  // clip starts on the last 2 s of the countdown
-                sink.arm(recorder: rec, window: lo...max(lo, tailEnd))
+                let hi = duel != nil ? endCard : tailEnd
+                sink.arm(recorder: rec, window: lo...max(lo, hi))
             } catch {
                 recordingStartError = "Clipul nu s-a putut înregistra: \(error.localizedDescription)"
                 print("[Take] recorder start failed: \(error)")
@@ -372,7 +439,8 @@ final class TakeViewModel: ObservableObject {
         let latency = AVAudioSession.sharedInstance().outputLatency
         let hostStart: TimeInterval
         do {
-            hostStart = try player.play(from: leadIn, delay: Self.scheduleDelay)
+            let delay = hostTime.map { max(0.02, $0 - CACurrentMediaTime()) } ?? Self.scheduleDelay
+            hostStart = try player.play(from: leadIn, delay: delay)
         } catch {
             fail("Nu am putut porni muzica.")
             return
@@ -389,7 +457,7 @@ final class TakeViewModel: ObservableObject {
         if visible != faceVisible { faceVisible = visible }
 
         guard phase == .live, let t = clock.songTime(host: now) else { return }
-        if mode == .compete, !scorerFinished, t >= song.takeEnd + 0.5 {
+        if isScored, !scorerFinished, t >= song.takeEnd + 0.5 {
             finishScorer()
         }
         if !tailHandled, t >= tailEnd {
@@ -404,9 +472,17 @@ final class TakeViewModel: ObservableObject {
         let decided = scorer.finish(at: song.takeEnd)
         apply(decided)
         live = scorer.state
+        if let duel {
+            for r in decidedForDuel { duel.publish(judged: r) }
+            decidedForDuel.removeAll()
+            duel.publish(score: live.score, combo: live.combo, sync: live.sync, faceVisible: faceVisible, lips: lipShape)
+        }
         sendToVideo(decided)
         // The clip's end card needs the final score now: frames from takeEnd wait for it.
-        if let recorder {
+        // A battle's card also needs the opponent's final, so its frames go out now and the card comes later.
+        if let recorder, duel != nil {
+            recorder.overlayRelease()
+        } else if let recorder {
             let log = buildLog()
             let rank = Services.leaderboard?.prospectiveRank(songId: song.id, score: log.finalScore)
             recorder.overlayFinish(log: log, rank: rank)
@@ -424,6 +500,7 @@ final class TakeViewModel: ObservableObject {
     }
 
     private func apply(_ results: [WordResult]) {
+        if duel != nil { decidedForDuel.append(contentsOf: results) }
         for r in results {
             judgements[r.wordId] = r.judgement
             let popup = Popup(judgement: r.judgement,
@@ -469,7 +546,7 @@ final class TakeViewModel: ObservableObject {
 
         var raw: RecordedTake?
         var recordError = recordingStartError
-        if let rec = recorder {
+        if let rec = recorder, duel == nil {
             recorder = nil
             do {
                 raw = try await rec.finish()
@@ -484,6 +561,21 @@ final class TakeViewModel: ObservableObject {
         finalScore = log.finalScore
         accuracy = log.accuracy
         maxCombo = log.maxCombo
+        if let duel {
+            duel.publish(final: DuelFinal(score: log.finalScore, accuracy: log.accuracy,
+                                          maxCombo: log.maxCombo, perfect: counts.perfect))
+            submitted = true   // battles stay off the leaderboard
+            phase = .results
+            if let rec = recorder {
+                recorder = nil
+                exportState = .running
+                exportProgress = 0
+                exportTask = Task { [weak self] in await self?.finishDuelClip(rec, duel: duel, log: log) }
+            } else {
+                exportState = .failed(recordError ?? "Clipul duelului nu s-a putut înregistra.")
+            }
+            return
+        }
         rank = Services.leaderboard?.prospectiveRank(songId: song.id, score: log.finalScore)
         phase = .results
 
@@ -589,6 +681,62 @@ final class TakeViewModel: ObservableObject {
         }
     }
 
+    /// Battle clip: the split screen and overlay went in during the take. Waits for the opponent's final
+    /// score for the winner card, closes the file, then adds the song audio like a solo take.
+    private func finishDuelClip(_ rec: TakeRecording, duel: DuelSession, log: TakeLog) async {
+        let deadline = Date().addingTimeInterval(BattleResultsView.finalWait)
+        while duel.rivalFinal == nil, Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        rec.overlayFinishDuel(log: log, rivalScore: duel.rivalFinal?.score ?? duel.rival.score)
+        let raw: RecordedTake
+        do {
+            raw = try await rec.finish()
+        } catch {
+            NSLog("%@", "[Duel] clip recording failed: \(error)")
+            duel.videoSender.rivalFrames.setActive(false)
+            guard !tornDown else { return }
+            exportState = .failed("Clipul duelului nu s-a putut înregistra.")
+            return
+        }
+        duel.videoSender.rivalFrames.setActive(false)
+        guard !tornDown, !Task.isCancelled else { return }
+        await export(raw: raw, log: log)
+        if case .failed(let message) = exportState { NSLog("%@", "[Duel] clip failed: \(message)") }
+    }
+
+    /// Battle: the opponent's sync meter for the clip, sampled 10 times a second, sent 4 times a second.
+    private func rivalState(_ state: DuelLiveState) {
+        guard let recorder, let t = clock.songTime(host: CACurrentMediaTime()) else { return }
+        if t - (rivalTicks.last?.t ?? -1) >= 0.1 {
+            rivalTicks.append(ScoreTick(t: t, score: state.score, combo: state.combo, sync: state.sync))
+        }
+        if t - rivalTicksSent >= 0.25 {
+            rivalTicksSent = t
+            recorder.overlayRivalUpdate(results: [], ticks: rivalTicks)
+        }
+    }
+
+    /// Battle: one of the opponent's verdicts goes into the clip. It shows no earlier than it arrived
+    /// (the clip's frames do not wait for the network).
+    private func rivalWord(_ result: WordResult) {
+        guard let recorder, let t = clock.songTime(host: CACurrentMediaTime()) else { return }
+        var shown = result
+        shown.decidedAt = max(result.decidedAt, t, lastRivalDecided)
+        lastRivalDecided = shown.decidedAt
+        recorder.overlayRivalUpdate(results: [shown], ticks: nil)
+    }
+
+    /// The clip has its own copy of the song: stop the take's music once it shows.
+    private func stopMusicForClip() {
+        guard let p = player else { return }
+        p.setVolume(0, fadeDuration: 0.35)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, let p = self.player, self.phase == .results else { return }
+            p.stop()
+        }
+    }
+
     private func submit(videoPath: String?) {
         guard !submitted, let log, let board = Services.leaderboard else { return }
         submitted = true
@@ -627,8 +775,11 @@ final class TakeViewModel: ObservableObject {
 
     // MARK: Non-isolated helpers (closures called off the main actor must not inherit its isolation)
 
-    nonisolated private static func makeFrameHandler(_ sink: FrameSink) -> (CVPixelBuffer, TimeInterval) -> Void {
-        { pixelBuffer, host in sink.handle(pixelBuffer, host: host) }
+    nonisolated private static func makeFrameHandler(_ sink: FrameSink, video: DuelVideoSender?) -> (CVPixelBuffer, TimeInterval) -> Void {
+        { pixelBuffer, host in
+            sink.handle(pixelBuffer, host: host)
+            video?.sendCamera(pixelBuffer, host: host)
+        }
     }
 
     nonisolated private static func makeSampleHandler(

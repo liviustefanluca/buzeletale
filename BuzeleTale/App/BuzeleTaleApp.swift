@@ -11,6 +11,12 @@ struct BuzeleTaleApp: App {
         if UserDefaults.standard.bool(forKey: "liveVideoSelfTest") {
             Task { await ExporterSelfTest.runLive() }
         }
+        if UserDefaults.standard.bool(forKey: "duelClipSelfTest") {
+            Task {
+                await DuelClipSelfTest.run()
+                exit(0)   // test runs end the app so the launcher returns
+            }
+        }
         #endif
     }
 
