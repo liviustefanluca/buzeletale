@@ -35,6 +35,10 @@ struct CompanionDemoView: View {
                     }
                         .zIndex(1)
                     SyncMeter(sync: sync)
+                    Text(Self.demoShapes[Self.demoShapeIndex(t)].name)
+                        .font(.caption.bold())
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     Spacer()
                     let karaoke = Self.demoKaraoke(t)
                     KaraokeView(lines: [karaoke.line], t: t, judgements: karaoke.judgements)
@@ -100,22 +104,31 @@ struct CompanionDemoView: View {
         return (LyricLine(id: loop, words: words), judged)
     }
 
-    /// Cycles through rest, "a", smile, "u", "o", pressed lips and the tongue out, easing between them.
+    /// The final mouth shapes from BuzeleTale Studio (same names), then the tongue out.
+    static let demoShapes: [(name: String, shape: LipShape)] = [
+        ("PAUZĂ", .rest),
+        ("BUZE ÎNCHISE · m", LipShape(open: 0, smile: 0.1, pucker: 0, funnel: 0, thin: 0.2)),
+        ("BUZE STRÂNSE · p b", LipShape(open: 0, smile: 0.15, pucker: 0, funnel: 0, thin: 0.9)),
+        ("BUZE ROTUNJITE · o", LipShape(open: 0.5, smile: 0, pucker: 0.3, funnel: 0.9, thin: 0)),
+        ("ROTUNJITE STRÂNS · u", LipShape(open: 0.15, smile: 0, pucker: 0.9, funnel: 0.3, thin: 0)),
+        ("GURA DESCHISĂ · a", LipShape(open: 0.8, smile: 0, pucker: 0, funnel: 0, thin: 0)),
+        ("BUZE ÎNTINSE · i î â", LipShape(open: 0.2, smile: 0.9, pucker: 0, funnel: 0, thin: 0)),
+        ("SEMI-DESCHIS · e ă", LipShape(open: 0.42, smile: 0.35, pucker: 0, funnel: 0, thin: 0)),
+        ("DINȚI PE BUZĂ · f v", LipShape(open: 0.04, smile: 0.2, pucker: 0, funnel: 0, thin: 0.3, labio: 1)),
+        ("DINȚI ÎMPREUNĂ · s z ț", LipShape(open: 0.12, smile: 0.45, pucker: 0, funnel: 0, thin: 0, teeth: 1)),
+        ("DINȚI + BUZE ȚUGUIATE · ș j", LipShape(open: 0.15, smile: 0, pucker: 0.55, funnel: 0.35, thin: 0, teeth: 1)),
+        ("LIMBA", LipShape(open: 0.35, smile: 0.1, pucker: 0, funnel: 0, thin: 0, tongue: 1)),
+    ]
+    static let demoStep = 1.3
+
+    static func demoShapeIndex(_ t: TimeInterval) -> Int { Int(t / demoStep) % demoShapes.count }
+
+    /// Cycles through the final mouth shapes, easing between them.
     static func demoLips(_ t: TimeInterval) -> LipShape {
-        let shapes: [LipShape] = [
-            .rest,
-            LipShape(open: 0.8, smile: 0, pucker: 0, funnel: 0, thin: 0),
-            LipShape(open: 0.25, smile: 0.9, pucker: 0, funnel: 0, thin: 0),
-            LipShape(open: 0.1, smile: 0, pucker: 0.9, funnel: 0.3, thin: 0),
-            LipShape(open: 0.5, smile: 0, pucker: 0.3, funnel: 0.9, thin: 0),
-            LipShape(open: 0, smile: 0.2, pucker: 0, funnel: 0, thin: 0.9),
-            LipShape(open: 0.35, smile: 0.1, pucker: 0, funnel: 0, thin: 0, tongue: 1),
-        ]
-        let step = 1.3
-        let i = Int(t / step) % shapes.count
-        let k = min(1, (t.truncatingRemainder(dividingBy: step)) / 0.35)
-        let from = shapes[(i + shapes.count - 1) % shapes.count]
-        return from.blended(toward: shapes[i], by: k)
+        let i = demoShapeIndex(t)
+        let k = min(1, (t.truncatingRemainder(dividingBy: demoStep)) / 0.35)
+        let from = demoShapes[(i + demoShapes.count - 1) % demoShapes.count].shape
+        return from.blended(toward: demoShapes[i].shape, by: k)
     }
 
     private func input(t: TimeInterval) -> CompanionPose.Input {

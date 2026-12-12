@@ -1,6 +1,9 @@
 import SwiftUI
 
 /// Shape of the player's lips, from ARKit blend shapes. All values 0...1.
+/// Covers every mouth shape the scorer judges (Viseme, as drawn in BuzeleTale Studio):
+/// m closed, p/b pressed (thin), o round (funnel), u tight (pucker), a open, i spread (smile), e/ă mid,
+/// f/v teeth on the lower lip (labio), s/z/ț teeth together (teeth), ș/j teeth together with lips forward.
 struct LipShape: Equatable {
     /// Jaw/lip opening.
     var open: Double
@@ -14,16 +17,23 @@ struct LipShape: Equatable {
     var thin: Double
     /// Tongue sticking out past the lips.
     var tongue: Double
+    /// Lips parted with the jaw nearly closed, so both rows of teeth show edge to edge (s z ț, ș j).
+    var teeth: Double
+    /// Lower lip tucked under the upper teeth (f v).
+    var labio: Double
 
     static let rest = LipShape(open: 0, smile: 0, pucker: 0, funnel: 0, thin: 0)
 
-    init(open: Double, smile: Double, pucker: Double, funnel: Double, thin: Double, tongue: Double = 0) {
+    init(open: Double, smile: Double, pucker: Double, funnel: Double, thin: Double, tongue: Double = 0,
+         teeth: Double = 0, labio: Double = 0) {
         self.open = open
         self.smile = smile
         self.pucker = pucker
         self.funnel = funnel
         self.thin = thin
         self.tongue = tongue
+        self.teeth = teeth
+        self.labio = labio
     }
 
     init(_ s: FaceSample) {
@@ -33,7 +43,11 @@ struct LipShape: Equatable {
                   pucker: c(s.mouthPucker),
                   funnel: c(s.mouthFunnel),
                   thin: c(max(s.mouthPress, s.mouthRoll)),
-                  tongue: c(s.tongueOut ?? 0))
+                  tongue: c(s.tongueOut ?? 0),
+                  // Teeth together: the lips have parted a little while the jaw stays nearly shut.
+                  teeth: c((s.opening - 0.03) / 0.05) * c((0.22 - s.jawOpen) / 0.1) * (1 - c((s.mouthFunnel - 0.4) / 0.3)),
+                  // Lower lip rolled in under the upper teeth, jaw nearly shut.
+                  labio: c((s.mouthRoll - 0.2) / 0.3) * c((0.25 - s.jawOpen) / 0.12))
     }
 
     func blended(toward target: LipShape, by k: Double) -> LipShape {
@@ -44,7 +58,9 @@ struct LipShape: Equatable {
                         funnel: mix(funnel, target.funnel),
                         thin: mix(thin, target.thin),
                         // The tongue blend shape is noisy: follow it more slowly than the lips.
-                        tongue: tongue + (target.tongue - tongue) * k * 0.5)
+                        tongue: tongue + (target.tongue - tongue) * k * 0.5,
+                        teeth: mix(teeth, target.teeth),
+                        labio: mix(labio, target.labio))
     }
 }
 
@@ -80,6 +96,18 @@ struct LipsMeter: View {
                                                   width: g.halfWidth * 0.9, height: 9)),
                            with: .color(Color(hex: "#B23A5A").opacity(min(1, shape.open * 1.4))))
             }
+            if shape.teeth > 0.05 {
+                // s z ț, ș j: both rows of teeth meet, filling the opening edge to edge.
+                var teeth = c
+                teeth.clip(to: g.inner)
+                let rows = CGRect(x: g.center.x - g.halfWidth * 0.75, y: g.innerTop - 2,
+                                  width: g.halfWidth * 1.5, height: g.innerBottom - g.innerTop + 4)
+                teeth.fill(Path(rows), with: .color(.white.opacity(0.92 * min(1, shape.teeth * 1.5))))
+                var bite = Path()
+                bite.move(to: CGPoint(x: rows.minX, y: (g.innerTop + g.innerBottom) / 2))
+                bite.addLine(to: CGPoint(x: rows.maxX, y: (g.innerTop + g.innerBottom) / 2))
+                teeth.stroke(bite, with: .color(Color(hex: "#5A1A30").opacity(0.55 * shape.teeth)), lineWidth: 0.8)
+            }
             let upperGloss = Path(ellipseIn: CGRect(x: g.center.x - g.halfWidth * 0.55,
                                                     y: g.innerTop - g.upperThickness * 0.7,
                                                     width: g.halfWidth * 0.25, height: 2.5))
@@ -103,14 +131,23 @@ struct LipsMeter: View {
                        with: .color(.white.opacity(0.35)))
             }
 
+            // f v: the upper teeth rest on the lower lip, under the upper lip.
+            func drawUpperTeethOnLip() {
+                guard shape.labio > 0.05 else { return }
+                let rect = CGRect(x: g.center.x - g.halfWidth * 0.5, y: g.innerTop - 2,
+                                  width: g.halfWidth, height: g.innerBottom - g.innerTop + 2 + 3.5 * shape.labio)
+                c.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(.white.opacity(0.92 * min(1, shape.labio * 1.5))))
+            }
+
             // The tongue comes out from between the lips over the lower lip; the upper lip covers its root.
             if let tongue = g.tongue {
                 drawLower()
                 drawTongue(tongue)
                 drawUpper()
             } else {
-                drawUpper()
                 drawLower()
+                drawUpperTeethOnLip()
+                drawUpper()
             }
         }
         .frame(width: Self.size.width, height: Self.size.height + 2 * Self.overhang)
@@ -163,14 +200,17 @@ struct LipsGeometry {
         // Opening: the jaw drops the lower lip more than the upper one rises; a funnel adds a little "o".
         // A tongue out needs the lips parted around it.
         let tongueOut = CGFloat(s.tongue)
-        let gap = max(16 * open + 5 * funnel * max(open, 0.25), 7 * tongueOut)
+        // Teeth together and teeth on the lip need a small gap to show through.
+        let gap = max(16 * open + 5 * funnel * max(open, 0.25), 7 * tongueOut,
+                      5 * CGFloat(s.teeth), 3 * CGFloat(s.labio))
         innerTop = center.y - gap * 0.35
         innerBottom = center.y + gap * 0.65
 
         // Thickness: pressed/rolled lips thin out, puckered lips bulge.
+        // f v tucks the lower lip in under the teeth, so less of it shows.
         let bulge = 1 + 0.45 * pucker
         upperThickness = 8.5 * (1 - 0.65 * thin) * bulge
-        lowerThickness = 10.5 * (1 - 0.65 * thin) * bulge
+        lowerThickness = 10.5 * (1 - 0.65 * thin) * bulge * (1 - 0.3 * CGFloat(s.labio))
 
         // Rounder shapes put the curve's control points near the corners (an "O"); flat ones near the middle.
         let reach = w * (0.62 - 0.5 * round)
