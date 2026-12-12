@@ -5,7 +5,11 @@ import SwiftUI
 //
 // Artists are all Global Records (Romania) artists. Albums, track titles, release dates and track lengths are real,
 // taken from the Apple Music RO catalog (iTunes lookup API). Chart peaks and MTV EMA wins are from Wikipedia.
-// INNA's "Hot" album came out on Roton/Magic, not Global; it is here for INNA's real international chart peaks.
+// INNA's "Hot" and "I Am the Club Rocker" albums came out on Roton, not Global; they are here for INNA's real international
+// chart peaks (INNA is Global Records' first signed artist). Chart peaks for the "Din România în topurile lumii" rail were
+// checked against each song's (or artist's) English Wikipedia chart table; each is the song's best-known peak outside RO/MD.
+// Descoperă artists (isNew): EMAA, Theo Rose, Roxen, Olivia Addams, all with "℗ Global Records" releases on iTunes RO.
+// Roxen moved to Universal in 2025; her tracks here are from her Global era.
 // Everything that happens inside BuzeleTale (takes, scores, players, followers) is invented test data.
 // Only "Valuri Mari" by The Motans is playable: its `songId` points at the real song in `Services.library`
 // (licensed audio in Resources/Songs/Licensed, event use only, never committed).
@@ -22,6 +26,8 @@ struct CatalogArtist: Identifiable, Hashable {
     /// BuzeleTale test numbers.
     let fans: Int
     let takes: Int
+    /// Newer Global Records act, shown in Descoperă on Home.
+    var isNew = false
 }
 
 struct CatalogAlbum: Identifiable, Hashable {
@@ -104,6 +110,17 @@ enum Catalog {
     /// The one real song, and the hero on Home.
     static var featured: CatalogTrack { tracksById["motans-valuri-mari"]! }
     static var trending: [CatalogTrack] { tracks.sorted { $0.takes > $1.takes } }
+    /// Tracks with a real international chart peak, best peak first. "Din România în topurile lumii" on Home.
+    static var chartHits: [CatalogTrack] {
+        Array(tracks.filter { $0.chart != nil }.sorted { $0.chart!.position < $1.chart!.position }.prefix(10))
+    }
+    /// Newest releases by the newer Global Records acts. "Descoperă" on Home.
+    static var discover: [CatalogTrack] {
+        let newIds = Set(artists.filter(\.isNew).map(\.id))
+        return Array(tracks.filter { newIds.contains($0.artistId) && $0.chart == nil }
+            .sorted { (album($0.albumId)?.released ?? .distantPast) > (album($1.albumId)?.released ?? .distantPast) }
+            .prefix(10))
+    }
 
     // MARK: Search
 
@@ -300,6 +317,15 @@ enum Catalog {
               colors: [c("#FF5A36"), c("#3A0A00")], emaWins: [], fans: 97_800, takes: 152_600),
         .init(id: "alina", name: "Alina Eremia", origin: "București, România", genre: "Pop · R&B",
               colors: [c("#9FB7FF"), c("#1B2350")], emaWins: [], fans: 88_400, takes: 131_200),
+
+        .init(id: "emaa", name: "EMAA", origin: "Lugoj, România", genre: "Alt-pop · Indie",
+              colors: [c("#7CF2C8"), c("#063A2A")], emaWins: [], fans: 21_400, takes: 18_900, isNew: true),
+        .init(id: "theo", name: "Theo Rose", origin: "Ploiești, România", genre: "Pop",
+              colors: [c("#FF9EC4"), c("#4A0A2A")], emaWins: [], fans: 34_800, takes: 27_300, isNew: true),
+        .init(id: "roxen", name: "Roxen", origin: "Cluj-Napoca, România", genre: "Pop · Dance",
+              colors: [c("#C08BFF"), c("#24083F")], emaWins: [], fans: 26_100, takes: 22_600, isNew: true),
+        .init(id: "olivia", name: "Olivia Addams", origin: "București, România", genre: "Pop · Electronic",
+              colors: [c("#FFB43A"), c("#4A2600")], emaWins: [], fans: 19_700, takes: 16_400, isNew: true),
     ]
 
     static let albums: [CatalogAlbum] = [
@@ -313,6 +339,10 @@ enum Catalog {
               colors: [c("#FF2D6F"), c("#3A0010")]),
         .init(id: "inna-hot", artistId: "inna", title: "Hot", kind: .album, released: day(2009, 8, 4),
               colors: [c("#FF5A36"), c("#2A0A00")]),
+        .init(id: "inna-club-rocker", artistId: "inna", title: "I Am the Club Rocker", kind: .album, released: day(2011, 9, 19),
+              colors: [c("#FFD23D"), c("#4A1A00")]),
+        .init(id: "inna-up", artistId: "inna", title: "Up", kind: .single, released: day(2021, 10, 29),
+              colors: [c("#3DE0FF"), c("#2A0A4A")]),
         .init(id: "carlas-antiexemplu", artistId: "carlas", title: "Antiexemplu", kind: .album, released: day(2017, 5, 13),
               colors: [c("#B9A6FF"), c("#140A30")]),
         .init(id: "carlas-ngoc", artistId: "carlas", title: "Ngoc", kind: .album, released: day(2016, 5, 7),
@@ -329,8 +359,33 @@ enum Catalog {
               colors: [c("#D9D9E6"), c("#2A2A3A")]),
         .init(id: "minelli-rampampam", artistId: "minelli", title: "Rampampam", kind: .single, released: day(2021, 3, 18),
               colors: [c("#FF5A36"), c("#3A0A00")]),
+        .init(id: "minelli-mmm", artistId: "minelli", title: "MMM", kind: .single, released: day(2022, 3, 18),
+              colors: [c("#FF2D6F"), c("#2A0018")]),
         .init(id: "alina-dejavu", artistId: "alina", title: "Déjà Vu", kind: .album, released: day(2021, 5, 14),
               colors: [c("#9FB7FF"), c("#1B2350")]),
+
+        .init(id: "emaa-zburatorul", artistId: "emaa", title: "Zburătorul", kind: .single, released: day(2021, 2, 17),
+              colors: [c("#7CF2C8"), c("#063A2A")]),
+        .init(id: "emaa-lejer", artistId: "emaa", title: "Cât mai lejer", kind: .single, released: day(2023, 6, 8),
+              colors: [c("#C6FF3D"), c("#1A3300")]),
+        .init(id: "emaa-fluturi", artistId: "emaa", title: "Fluturi", kind: .single, released: day(2026, 3, 24),
+              colors: [c("#9FE8FF"), c("#0A2A4A")]),
+        .init(id: "theo-dragoste", artistId: "theo", title: "Dragoste nouă", kind: .single, released: day(2025, 3, 27),
+              colors: [c("#FF9EC4"), c("#4A0A2A")]),
+        .init(id: "theo-rai", artistId: "theo", title: "Rai pe Pământ", kind: .single, released: day(2026, 3, 2),
+              colors: [c("#FFE3A6"), c("#5A3A10")]),
+        .init(id: "theo-ceai", artistId: "theo", title: "Ceai langa tine", kind: .single, released: day(2026, 7, 14),
+              colors: [c("#FFB08A"), c("#4A1A0A")]),
+        .init(id: "roxen-ufo", artistId: "roxen", title: "UFO", kind: .single, released: day(2022, 2, 10),
+              colors: [c("#C08BFF"), c("#24083F")]),
+        .init(id: "roxen-alt-dreams", artistId: "roxen", title: "Alternative Dreams", kind: .album, released: day(2024, 5, 10),
+              colors: [c("#FF7AB8"), c("#1A0A3A")]),
+        .init(id: "olivia-stranger", artistId: "olivia", title: "Stranger", kind: .single, released: day(2021, 4, 16),
+              colors: [c("#FFB43A"), c("#4A2600")]),
+        .init(id: "olivia-nsn", artistId: "olivia", title: "Never Say Never", kind: .single, released: day(2022, 2, 11),
+              colors: [c("#3DE0FF"), c("#062A3A")]),
+        .init(id: "olivia-fmo", artistId: "olivia", title: "Fool Me Once", kind: .single, released: day(2022, 6, 3),
+              colors: [c("#FF5A36"), c("#3A0A00")]),
     ]
 
     static let tracks: [CatalogTrack] = [
@@ -356,7 +411,7 @@ enum Catalog {
         .init(id: "inna-maza-jaja", albumId: "inna-heartbreaker", artistId: "inna", title: "Maza Jaja", length: 200,
               chart: nil, songId: nil, takes: 47_900, topScore: 9_590),
         .init(id: "inna-flashbacks", albumId: "inna-heartbreaker", artistId: "inna", title: "Flashbacks", length: 178,
-              chart: nil, songId: nil, takes: 88_400, topScore: 9_790),
+              chart: ChartPeak(chart: "Russia Airplay", position: 1), songId: nil, takes: 88_400, topScore: 9_790),
         .init(id: "inna-gucci", albumId: "inna-heartbreaker", artistId: "inna", title: "Gucci Balenciaga", length: 170,
               chart: nil, songId: nil, takes: 39_200, topScore: 9_480),
         .init(id: "inna-heartbreaker", albumId: "inna-heartbreaker", artistId: "inna", title: "Heartbreaker", length: 181,
@@ -364,7 +419,13 @@ enum Catalog {
         .init(id: "inna-hot", albumId: "inna-hot", artistId: "inna", title: "Hot", length: 217,
               chart: ChartPeak(chart: "Billboard Dance Airplay", position: 1), songId: nil, takes: 131_200, topScore: 9_900),
         .init(id: "inna-amazing", albumId: "inna-hot", artistId: "inna", title: "Amazing", length: 207,
-              chart: ChartPeak(chart: "UK Singles Chart", position: 14), songId: nil, takes: 72_800, topScore: 9_720),
+              chart: ChartPeak(chart: "France SNEP", position: 2), songId: nil, takes: 72_800, topScore: 9_720),
+        .init(id: "inna-10-minutes", albumId: "inna-hot", artistId: "inna", title: "10 Minutes", length: 199,
+              chart: ChartPeak(chart: "France SNEP", position: 8), songId: nil, takes: 41_300, topScore: 9_500),
+        .init(id: "inna-sun-is-up", albumId: "inna-club-rocker", artistId: "inna", title: "Sun Is Up", length: 225,
+              chart: ChartPeak(chart: "UK Singles Chart", position: 15), songId: nil, takes: 84_700, topScore: 9_760),
+        .init(id: "inna-up", albumId: "inna-up", artistId: "inna", title: "Up", length: 150,
+              chart: ChartPeak(chart: "Poland Airplay", position: 1), songId: nil, takes: 57_900, topScore: 9_640),
         .init(id: "inna-deja-vu", albumId: "inna-hot", artistId: "inna", title: "Deja Vu (feat. Bob Taylor)", length: 262,
               chart: nil, songId: nil, takes: 31_400, topScore: 9_390),
 
@@ -377,7 +438,7 @@ enum Catalog {
         .init(id: "carlas-inima", albumId: "carlas-antiexemplu", artistId: "carlas", title: "Inima (feat. Delia)", length: 262,
               chart: nil, songId: nil, takes: 35_800, topScore: 9_420),
         .init(id: "carlas-sub-pielea-mea", albumId: "carlas-ngoc", artistId: "carlas", title: "Sub Pielea Mea", length: 208,
-              chart: nil, songId: nil, takes: 117_800, topScore: 9_850),
+              chart: ChartPeak(chart: "CIS Airplay", position: 1), songId: nil, takes: 117_800, topScore: 9_850),
         .init(id: "carlas-te-rog", albumId: "carlas-ngoc", artistId: "carlas", title: "Te Rog", length: 234,
               chart: nil, songId: nil, takes: 49_300, topScore: 9_580),
         .init(id: "carlas-aripile", albumId: "carlas-ngoc", artistId: "carlas", title: "Aripile", length: 212,
@@ -416,7 +477,9 @@ enum Catalog {
               chart: nil, songId: nil, takes: 23_400, topScore: 9_250),
 
         .init(id: "minelli-rampampam", albumId: "minelli-rampampam", artistId: "minelli", title: "Rampampam", length: 200,
-              chart: nil, songId: nil, takes: 102_600, topScore: 9_880),
+              chart: ChartPeak(chart: "Czech Radio Top 100", position: 1), songId: nil, takes: 102_600, topScore: 9_880),
+        .init(id: "minelli-mmm", albumId: "minelli-mmm", artistId: "minelli", title: "MMM", length: 193,
+              chart: ChartPeak(chart: "Poland Airplay", position: 1), songId: nil, takes: 46_200, topScore: 9_570),
         .init(id: "minelli-silver-gold", albumId: "minelli-sg2", artistId: "minelli", title: "Silver & Gold", length: 160,
               chart: nil, songId: nil, takes: 21_900, topScore: 9_220),
         .init(id: "minelli-think", albumId: "minelli-sg2", artistId: "minelli", title: "Think About U", length: 171,
@@ -434,6 +497,29 @@ enum Catalog {
               chart: nil, songId: nil, takes: 21_500, topScore: 9_210),
         .init(id: "alina-printre", albumId: "alina-dejavu", artistId: "alina", title: "Printre Cuvinte", length: 168,
               chart: nil, songId: nil, takes: 18_900, topScore: 9_130),
+
+        .init(id: "emaa-zburatorul", albumId: "emaa-zburatorul", artistId: "emaa", title: "Zburătorul", length: 189,
+              chart: nil, songId: nil, takes: 8_400, topScore: 9_280),
+        .init(id: "emaa-lejer", albumId: "emaa-lejer", artistId: "emaa", title: "Cât mai lejer (feat. Macanache)", length: 181,
+              chart: nil, songId: nil, takes: 6_900, topScore: 9_190),
+        .init(id: "emaa-fluturi", albumId: "emaa-fluturi", artistId: "emaa", title: "Fluturi", length: 155,
+              chart: nil, songId: nil, takes: 3_600, topScore: 9_040),
+        .init(id: "theo-dragoste", albumId: "theo-dragoste", artistId: "theo", title: "Dragoste nouă", length: 166,
+              chart: nil, songId: nil, takes: 11_800, topScore: 9_330),
+        .init(id: "theo-rai", albumId: "theo-rai", artistId: "theo", title: "Rai pe Pământ", length: 216,
+              chart: nil, songId: nil, takes: 7_200, topScore: 9_160),
+        .init(id: "theo-ceai", albumId: "theo-ceai", artistId: "theo", title: "Ceai langa tine", length: 149,
+              chart: nil, songId: nil, takes: 2_900, topScore: 8_980),
+        .init(id: "roxen-ufo", albumId: "roxen-ufo", artistId: "roxen", title: "UFO", length: 172,
+              chart: nil, songId: nil, takes: 9_600, topScore: 9_300),
+        .init(id: "roxen-saruta-ma", albumId: "roxen-alt-dreams", artistId: "roxen", title: "Saruta-ma", length: 145,
+              chart: nil, songId: nil, takes: 5_400, topScore: 9_120),
+        .init(id: "olivia-stranger", albumId: "olivia-stranger", artistId: "olivia", title: "Stranger", length: 167,
+              chart: ChartPeak(chart: "Poland Airplay", position: 1), songId: nil, takes: 12_300, topScore: 9_350),
+        .init(id: "olivia-nsn", albumId: "olivia-nsn", artistId: "olivia", title: "Never Say Never", length: 197,
+              chart: nil, songId: nil, takes: 6_100, topScore: 9_170),
+        .init(id: "olivia-fmo", albumId: "olivia-fmo", artistId: "olivia", title: "Fool Me Once", length: 196,
+              chart: nil, songId: nil, takes: 4_800, topScore: 9_090),
     ]
 
     static let players: [CatalogPlayer] = [

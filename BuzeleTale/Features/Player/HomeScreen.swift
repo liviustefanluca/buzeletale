@@ -19,6 +19,8 @@ struct HomeScreen: View {
                     .rise(appeared, 0.18)
                 hot100
                     .rise(appeared, 0.24)
+                discover
+                    .rise(appeared, 0.30)
             }
             .padding(.top, 8)
         }
@@ -163,18 +165,30 @@ struct HomeScreen: View {
     // MARK: International charts
 
     private var hot100: some View {
-        let hits = Catalog.tracks.filter { $0.chart != nil }.sorted { $0.chart!.position < $1.chart!.position }
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                SectionHeader(title: "Din România în topurile lumii")
-                Text("Hituri Global Records, acum pe buzele tale.")
-                    .font(Theme.body(14, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .padding(.horizontal, 20)
+        trackRail(title: "Din România în topurile lumii",
+                  tracks: Catalog.chartHits) { t in
+            if let peak = t.chart { ChartBadge(peak: peak) }
+        }
+    }
+
+    // MARK: Discover: new Global Records artists
+
+    private var discover: some View {
+        trackRail(title: "Descoperă",
+                  tracks: Catalog.discover) { t in
+            NewBadge(track: t)
+        }
+    }
+
+    /// A row of big album covers with title, artist and a badge under each.
+    private func trackRail<Badge: View>(title: String, tracks: [CatalogTrack],
+                                        @ViewBuilder badge: @escaping (CatalogTrack) -> Badge) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: title)
+                .padding(.horizontal, 20)
             ScrollView(.horizontal) {
                 HStack(spacing: 14) {
-                    ForEach(hits) { t in
+                    ForEach(tracks) { t in
                         NavigationLink(value: Route.track(t.id)) {
                             VStack(alignment: .leading, spacing: 6) {
                                 AlbumCover(track: t, size: 200)
@@ -185,7 +199,7 @@ struct HomeScreen: View {
                                 Text(Catalog.artist(t.artistId)?.name ?? "")
                                     .font(Theme.body(13, weight: .semibold))
                                     .foregroundStyle(Theme.textSecondary)
-                                if let peak = t.chart { ChartBadge(peak: peak) }
+                                badge(t)
                             }
                             .frame(width: 200, alignment: .leading)
                         }
@@ -196,6 +210,25 @@ struct HomeScreen: View {
             }
             .scrollIndicators(.hidden)
         }
+    }
+}
+
+/// Lime "NOU" chip with the release year, for tracks in Descoperă.
+private struct NewBadge: View {
+    let track: CatalogTrack
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("NOU").font(Theme.body(12, weight: .black))
+            if let album = Catalog.album(track.albumId) {
+                Text(Catalog.year(album)).font(Theme.body(11, weight: .heavy))
+            }
+        }
+        .foregroundStyle(.black)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(Capsule().fill(Theme.lime))
+        .fixedSize()
     }
 }
 
