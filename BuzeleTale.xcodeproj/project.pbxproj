@@ -182,6 +182,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = BuzeleTale;
 				INFOPLIST_FILE = "BuzeleTale-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = BuzeleTale.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "BuzeleTale urmărește buzele tale cu camera frontală ca să-ți dea scorul la playback.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "BuzeleTale caută telefoanele din apropiere ca să vă puteți provoca la duel.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Salvăm clipul tău cu scorul în Poze.";
@@ -219,6 +220,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = BuzeleTale;
 				INFOPLIST_FILE = "BuzeleTale-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = BuzeleTale.entitlements;
 				INFOPLIST_KEY_NSCameraUsageDescription = "BuzeleTale urmărește buzele tale cu camera frontală ca să-ți dea scorul la playback.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "BuzeleTale caută telefoanele din apropiere ca să vă puteți provoca la duel.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Salvăm clipul tău cu scorul în Poze.";

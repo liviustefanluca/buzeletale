@@ -237,7 +237,16 @@ enum Catalog {
 
     // MARK: Mock audience
 
-    static let fans: [Fan] = [
+    /// The mock audience, led by the player signed in to BuzeleTale on this phone (shared over the
+    /// App Group), so on stage the presenter is the artist's #1 fan and can be thanked for real.
+    static var fans: [Fan] {
+        guard let me = FanBridge.fanHandle else { return baseFans }
+        let top = Fan(id: me, city: "București", takes: 168, songs: 14,
+                      colors: (Color(hex: "#FF2D6F"), Color(hex: "#3DE0FF")))
+        return [top] + baseFans.filter { $0.id != me }
+    }
+
+    private static let baseFans: [Fan] = [
         Fan(id: "regina.pupicilor", city: "București", takes: 142, songs: 12, colors: (Color(hex: "#FFD23D"), Color(hex: "#FF2D6F"))),
         Fan(id: "mwah.master", city: "Chișinău", takes: 97, songs: 9, colors: (Color(hex: "#3DE0FF"), Color(hex: "#0B4A66"))),
         Fan(id: "buzatul", city: "Cluj", takes: 81, songs: 7, colors: (Color(hex: "#C6FF3D"), Color(hex: "#3B5A00"))),

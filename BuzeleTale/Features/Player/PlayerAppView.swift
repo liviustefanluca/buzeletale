@@ -11,6 +11,7 @@ struct PlayerAppView: View {
     @State private var searchFocusTick = 0
     @State private var topInset: CGFloat = 0
     @StateObject private var duel = DuelSession()
+    @State private var thanks = ThanksInbox()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -24,6 +25,14 @@ struct PlayerAppView: View {
                     .opacity(tab == .takes ? 1 : 0)
                 stack(.profile) { MyProfileScreen() }
                     .opacity(tab == .profile ? 1 : 0)
+            }
+            // Thank-you videos from BT Studio: banner tap plays it, the Home bell lists them.
+            .fullScreenCover(item: Bindable(thanks).playing) { ThanksPlayerView(message: $0) }
+            .sheet(isPresented: Bindable(thanks).showList) {
+                ThanksInboxSheet()
+                    .environment(thanks)
+                    .presentationDetents([.medium, .large])
+                    .presentationBackground(Theme.background)
             }
 
             // Scrolled content fades out under the status bar instead of colliding with the clock.
@@ -45,8 +54,18 @@ struct PlayerAppView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let m = thanks.banner {
+                ThanksBanner(message: m, open: { thanks.open(m) }, dismiss: { thanks.dismissBanner() })
+                    .padding(.horizontal, 10)
+                    .padding(.top, 2)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(10)
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
         .environment(state)
+        .environment(thanks)
         .environmentObject(duel)
         // Duels: pick, wait, incoming challenge, battle and results all live in one cover.
         .fullScreenCover(isPresented: Binding(get: { duel.stage != .idle }, set: { shown in
@@ -55,10 +74,16 @@ struct PlayerAppView: View {
             DuelRootView(duel: duel)
                 .presentationBackground(.clear)
         }
-        .onAppear { duel.startDiscovery() }
+        .onAppear {
+            duel.startDiscovery()
+            FanBridge.publish(handle: Services.profile.handle)
+            thanks.refresh()
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: duel.startDiscovery()
+            case .active:
+                duel.startDiscovery()
+                thanks.refresh()
             case .background: duel.stopDiscovery()
             default: break
             }

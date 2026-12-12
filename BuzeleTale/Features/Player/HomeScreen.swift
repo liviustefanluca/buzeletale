@@ -3,6 +3,7 @@ import SwiftUI
 /// Acasă: wordmark and account chip, the song of the day (the real one), artists, trending, Hot 100 hits.
 struct HomeScreen: View {
     @State private var appeared = false
+    @Environment(ThanksInbox.self) private var thanks
 
     private var featured: CatalogTrack { Catalog.featured }
 
@@ -38,7 +39,11 @@ struct HomeScreen: View {
                 LabelMark(height: 18)
             }
             Spacer(minLength: 12)
-            AccountChip()
+            HStack(spacing: 8) {
+                ThanksBell()
+                AccountChip()
+            }
+            .animation(.spring(response: 0.45, dampingFraction: 0.7), value: thanks.messages.isEmpty)
         }
         .padding(.horizontal, 20)
     }

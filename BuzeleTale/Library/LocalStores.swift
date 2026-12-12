@@ -177,6 +177,7 @@ final class LocalProfile: ProfileStoring {
         set {
             let h = newValue.map(Self.normalize) ?? ""
             if h.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(h, forKey: key) }
+            FanBridge.publish(handle: h.isEmpty ? nil : h)
         }
     }
 

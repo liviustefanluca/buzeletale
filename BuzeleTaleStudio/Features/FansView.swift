@@ -3,6 +3,10 @@ import SwiftUI
 struct FansView: View {
     @Environment(StudioSession.self) private var session
     @State private var showAll = false
+    @State private var thanking: Fan?
+    /// Re-reads the top fan (the BuzeleTale player's @handle) each time the app comes forward.
+    @State private var fanRefresh = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -11,13 +15,21 @@ struct FansView: View {
                     .padding(.top, 20)
                 summary
                 cities
-                loyal
+                loyal.id(fanRefresh)
             }
             .padding(.horizontal, ST.gutter)
             .padding(.bottom, 120)
         }
         .scrollIndicators(.hidden)
         .background(ST.stage.ignoresSafeArea())
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { fanRefresh += 1 }
+        }
+        .fullScreenCover(item: $thanking) { fan in
+            ThankYouRecorder(fan: fan) {
+                withAnimation(.snappy) { _ = session.thanked.insert(fan.id) }
+            }
+        }
     }
 
     private var summary: some View {
@@ -82,6 +94,11 @@ struct FansView: View {
             Text("\(rank)").font(ST.font(17, .black)).foregroundStyle(rankColor)
                 .frame(width: 24, alignment: .leading)
             FanAvatar(fan: fan, size: 40)
+                .overlay(alignment: .topTrailing) {
+                    if rank == 1 {
+                        Text("👑").font(.system(size: 15)).offset(x: 5, y: -9).rotationEffect(.degrees(18))
+                    }
+                }
             VStack(alignment: .leading, spacing: 2) {
                 Text(fan.handle).font(ST.font(16, .black)).foregroundStyle(ST.text).lineLimit(1).minimumScaleFactor(0.85)
                 Text("\(fan.takes) duble · \(fan.songs) piese · \(fan.city)")
@@ -90,7 +107,7 @@ struct FansView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                withAnimation(.snappy) { _ = session.thanked.insert(fan.id) }
+                thanking = fan
             } label: {
                 Text(sent ? "Trimis ✓" : "Mulțumește")
                     .font(ST.font(13, .black))
@@ -103,7 +120,6 @@ struct FansView: View {
                     .overlay(Capsule().stroke(sent ? .clear : ST.cyan, lineWidth: 1.5))
             }
             .buttonStyle(.plain)
-            .disabled(sent)
         }
         .frame(height: 60)
     }
