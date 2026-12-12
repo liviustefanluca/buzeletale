@@ -254,16 +254,19 @@
 <script>
 const $ = id => document.getElementById(id);
 const VIS = {
-  closed:  { name: "BUZE ÎNCHISE",   ex: "m b p", color: "#FF2D6F", w: .92, h: 0,   r: 0, teeth: 0 , short: "închise" },
+  closed:  { name: "BUZE ÎNCHISE",   ex: "m",     color: "#FF2D6F", w: .92, h: 0,   r: 0, teeth: 0 , short: "închise" },
+  pressed: { name: "BUZE STRÂNSE",   ex: "p b",   color: "#FF6A3D", w: .84, h: 0,   r: 0, teeth: 0, thin: 1, short: "strânse" },
   round:   { name: "BUZE ROTUNJITE", ex: "o u",   color: "#3DE0FF", w: .52, h: .50, r: 1, teeth: 0 , short: "rotunde" },
   open:    { name: "GURA DESCHISĂ",  ex: "a",     color: "#C6FF3D", w: .92, h: .82, r: 0, teeth: 1 , short: "deschisă" },
   spread:  { name: "BUZE ÎNTINSE",   ex: "i î â", color: "#FFB547", w: 1.14, h: .20, r: 0, teeth: 1 , short: "întinse" },
   mid:     { name: "SEMI-DESCHIS",   ex: "e ă",   color: "#A78BFA", w: 1.0, h: .42, r: 0, teeth: 1 , short: "semi" },
   labio:   { name: "DINȚI PE BUZĂ",  ex: "f v",   color: "#FF7AD9", w: .95, h: .08, r: 0, teeth: 1 , short: "dinți-buză" },
-  other:   { name: "CONSOANĂ",       ex: "s t n l r…", color: "#6b6b78", w: .9, h: .2, r: 0, teeth: 1 , short: "nejudecat" },
+  teeth:   { name: "DINȚI ÎMPREUNĂ", ex: "s z ț", color: "#5EEAD4", w: 1.04, h: .13, r: 0, teeth: 1.6, short: "dinți" },
+  protruded: { name: "BUZE ȚUGUIATE", ex: "ș j",  color: "#6D8BFF", w: .62, h: .16, r: .75, teeth: 1, short: "țuguiate" },
+  other:   { name: "CONSOANĂ",       ex: "t n l r…", color: "#6b6b78", w: .9, h: .2, r: 0, teeth: 1 , short: "nejudecat" },
   rest:    { name: "PAUZĂ",          ex: "",      color: "#3b3b45", w: .86, h: .03, r: 0, teeth: 0 , short: "pauză" },
 };
-const classOf = ch => ({ m:"closed", b:"closed", p:"closed", o:"round", u:"round", a:"open", i:"spread", "î":"spread", "â":"spread",
+const classOf = ch => ({ m:"closed", b:"pressed", p:"pressed", s:"teeth", z:"teeth", "ț":"teeth", "ţ":"teeth", "ș":"protruded", "ş":"protruded", j:"protruded", o:"round", u:"round", a:"open", i:"spread", "î":"spread", "â":"spread",
                          e:"mid", "ă":"mid", f:"labio", v:"labio" })[ch] || "other";
 
 let D, words = [], winStart = 0, winEnd = 0, buffers = {}, peaks = {}, stem = "mix";
@@ -293,7 +296,7 @@ async function load() {
   const labels = { mix: "Mix", vocals: "Voce", instrumental: "Instrumental" };
   $("stems").innerHTML = D.stems.map(k => `<button data-k="${k}" class="${k === stem ? "on" : ""}">${labels[k] || k}</button>`).join("");
   $("stems").onclick = e => { const k = e.target.dataset.k; if (k) setStem(k); };
-  $("legend").innerHTML = ["closed", "round", "open", "spread", "mid", "labio"].map(k => `<span class="chip"><i style="background:${VIS[k].color}"></i>${VIS[k].ex}</span>`).join("");
+  $("legend").innerHTML = ["closed", "pressed", "round", "open", "spread", "mid", "labio", "teeth", "protruded"].map(k => `<span class="chip"><i style="background:${VIS[k].color}"></i>${VIS[k].ex}</span>`).join("");
   resize();
   selectWord(0);
   playhead = Math.max(0, words[0].start - winStart - 1.2);
@@ -360,7 +363,8 @@ function segmentsOf(wi) {
 }
 function drawMouthShape(c, cx, cy, base, m, glow, blur = 22) {
   const Wd = base * m.w, H = base * .42 * m.h, r = m.r, L = cx - Wd / 2, R = cx + Wd / 2;
-  const up = base * (.085 + .03 * r), lo = base * (.105 + .03 * r), pinch = Wd * .5 * (1 - .55 * r);
+  const thin = 1 - .5 * (m.thin || 0);
+  const up = base * (.085 + .03 * r) * thin, lo = base * (.105 + .03 * r) * thin, pinch = Wd * .5 * (1 - .55 * r);
   c.save(); c.shadowColor = glow; c.shadowBlur = blur;
   const lg = c.createLinearGradient(0, cy - H / 2 - up, 0, cy + H / 2 + lo); lg.addColorStop(0, "#ff5a8c"); lg.addColorStop(1, "#d4144f");
   c.fillStyle = lg; c.beginPath(); c.moveTo(L, cy);
@@ -374,7 +378,11 @@ function drawMouthShape(c, cx, cy, base, m, glow, blur = 22) {
   c.bezierCurveTo(cx - ow * (.32 - .12 * r), cy - oh * (.62 + .2 * r), cx + ow * (.32 - .12 * r), cy - oh * (.62 + .2 * r), cx + ow / 2, cy);
   c.bezierCurveTo(cx + ow * (.32 - .12 * r), cy + oh * (.72 + .2 * r), cx - ow * (.32 - .12 * r), cy + oh * (.72 + .2 * r), cx - ow / 2, cy);
   c.fill();
-  if (m.teeth > .05 && oh > base * .02) { c.save(); c.clip(); c.fillStyle = `rgba(255,255,255,${.85 * m.teeth})`; c.fillRect(cx - ow * .32, cy - oh * .7, ow * .64, Math.min(oh * .42, base * .065)); c.restore(); }
+  if (m.teeth > .05 && oh > base * .02) { c.save(); c.clip(); const full = Math.max(0, Math.min(1, m.teeth - 1));    // s/z/ț: both rows showing, edge to edge
+    c.fillStyle = `rgba(255,255,255,${.85 * Math.min(1, m.teeth)})`;
+    c.fillRect(cx - ow * (.32 + .1 * full), cy - oh * .8, ow * (.64 + .2 * full), Math.min(oh * .42, base * .065) * (1 - full) + oh * 1.6 * full);
+    if (full > .5) { c.fillStyle = "rgba(60,0,20,.5)"; c.fillRect(cx - ow * .4, cy - .5, ow * .8, 1); }
+    c.restore(); }
   if (oh < base * .016) { c.strokeStyle = "rgba(60,0,20,.7)"; c.lineWidth = Math.max(1, base * .01); c.beginPath(); c.moveTo(L + base * .03, cy); c.quadraticCurveTo(cx, cy + base * .01, R - base * .03, cy); c.stroke(); }
 }
 
@@ -432,7 +440,7 @@ function drawLips(dt) {
   const sp = !playing && selected >= 0 && selPhone >= 0 ? (words[selected].phones || [])[selPhone] : null;
   const tgt = sp ? { cls: judged(shapeOf(sp)) ? shapeOf(sp) : "other", ch: sp.ch } : targetAt(songNow() + .04);
   const goal = VIS[tgt.cls], k = 1 - Math.exp(-dt * 22);
-  for (const key of ["w", "h", "r", "teeth"]) mouth[key] += (goal[key] - mouth[key]) * k;
+  for (const key of ["w", "h", "r", "teeth", "thin"]) mouth[key] = (mouth[key] || 0) + ((goal[key] || 0) - (mouth[key] || 0)) * k;
   if (tgt.cls !== mouthCls || tgt.ch !== mouthLetter) {
     mouthCls = tgt.cls; mouthLetter = tgt.ch;
     $("viseme").textContent = goal.name; $("viseme").style.color = goal.color; $("vletter").textContent = tgt.ch || "·"; $("vletter").style.color = goal.color;
@@ -566,7 +574,7 @@ const undo = () => restore(undoStack, redoStack), redo = () => restore(redoStack
 function updUndo() { $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length; }
 
 // ---------- word editor ----------
-const SHAPES = ["closed", "round", "open", "spread", "mid", "labio", "other"];
+const SHAPES = ["closed", "pressed", "round", "open", "spread", "mid", "labio", "teeth", "protruded", "other"];
 const E = { ruler: 20, wTop: 24, wH: 62, spTop: 90, spH: 84, phTop: 180, phH: 52, H: 236 };
 const wc = $("wcanvas"), wctx = wc.getContext("2d");
 let edView = null, edSpec = null, edHover = null, edDrag = null, letterEdit = false;

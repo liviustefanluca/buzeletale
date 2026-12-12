@@ -2,39 +2,49 @@ import Foundation
 
 // Per-sound mouth-shape check. Uses the per-letter times from forced alignment (LyricWord.phones)
 // to ask, at the moment each sound is sung, whether the mouth has the right shape:
-// lips together on m/b/p, rounded on o/u, wide on a, spread or narrow on i/î/â, mid on e/ă.
+// lips together on m, pressed together on p/b, rounded on o/u, wide on a, spread or narrow on i/î/â, mid on e/ă,
+// teeth together on s/z/ț, lips pushed forward on ș/j.
 // Rhythmic "bla bla" gets the timing right but fails the rounded and spread sounds.
 
 enum Viseme {
-    case bilabial      // m b p: lips together
+    case bilabial      // m: lips together, relaxed
+    case pressed       // p b: lips pressed together, tense (air builds up behind them)
     case labiodental   // f v: lower lip to teeth, mouth nearly closed
     case open          // a: wide open
     case mid           // e ă: half open, not rounded
     case spread        // i î â: narrow, not rounded
     case rounded       // o u: lips rounded
+    case teeth         // s z ț: jaw nearly closed, teeth together, lips apart and not rounded
+    case protruded     // ș j: jaw nearly closed, lips pushed forward
 
     /// Studio override wins over the letter; "none" means the sound is not judged.
     init?(override: String?, letter: String) {
         switch override {
         case nil: self.init(letter: letter)
         case "closed": self = .bilabial
+        case "pressed": self = .pressed
         case "labio": self = .labiodental
         case "open": self = .open
         case "mid": self = .mid
         case "spread": self = .spread
         case "round": self = .rounded
+        case "teeth": self = .teeth
+        case "protruded": self = .protruded
         default: return nil
         }
     }
 
     init?(letter: String) {
         switch letter {
-        case "m", "b", "p": self = .bilabial
+        case "m": self = .bilabial
+        case "p", "b": self = .pressed
         case "f", "v": self = .labiodental
         case "a": self = .open
         case "e", "ă": self = .mid
         case "i", "î", "â": self = .spread
         case "o", "u": self = .rounded
+        case "s", "z", "ț", "ţ": self = .teeth
+        case "ș", "ş", "j": self = .protruded
         default: return nil   // other consonants: the tongue does the work, the camera can't judge it
         }
     }
@@ -43,11 +53,14 @@ enum Viseme {
     var weight: Double {
         switch self {
         case .bilabial: return 0.6
+        case .pressed: return 0.7
         case .rounded: return 1.6
         case .open: return 0.8
         case .spread: return 0.8
         case .mid: return 0.5
         case .labiodental: return 0.5
+        case .teeth: return 0.4
+        case .protruded: return 0.5
         }
     }
 }
@@ -191,11 +204,17 @@ func visemeMatch(_ v: Viseme, _ w: [ScoredSample]) -> Double {
     let meanOpen = open.reduce(0, +) / Double(open.count)
     let maxLips = lips.max() ?? 0
     let maxSmile = smile.max() ?? 0
+    let maxPress = w.map { Double(max($0.v[MouthLane.press], $0.v[MouthLane.roll])) }.max() ?? 0
 
     switch v {
     case .bilabial:
         // Lips meet at some point in the window.
         return max(clamp01((0.32 - minOpen) / 0.22), clamp01((maxLips - 0.15) / 0.45))
+    case .pressed:
+        // Lips meet, and they are pressed or rolled in (tense). Meeting without a visible press still earns 75%:
+        // ARKit sees the press only weakly on many faces, and the labelled takes showed no gain from a harsher rule.
+        let meet = max(clamp01((0.32 - minOpen) / 0.22), clamp01((maxLips - 0.15) / 0.45))
+        return meet * (0.75 + 0.25 * clamp01((maxPress - 0.12) / 0.4))
     case .labiodental:
         return max(clamp01((0.40 - minOpen) / 0.28), clamp01((maxLips - 0.15) / 0.5))
     case .open:
@@ -213,5 +232,14 @@ func visemeMatch(_ v: Viseme, _ w: [ScoredSample]) -> Double {
     case .rounded:
         // Lips pushed forward or funneled, without a wide smile.
         return clamp01((maxRound - 0.12) / 0.35) * (1 - 0.5 * clamp01((maxSmile - 0.5) / 0.4))
+    case .teeth:
+        // Jaw nearly closed at some point, lips not pursed; a slight stretch helps.
+        let nearlyClosed = clamp01((0.40 - minOpen) / 0.26)
+        let notRound = 1 - clamp01((meanRound - 0.45) / 0.3)
+        return clamp01(nearlyClosed * notRound + 0.2 * maxSmile * nearlyClosed)
+    case .protruded:
+        // Jaw nearly closed with the lips pushed forward.
+        let nearlyClosed = clamp01((0.45 - minOpen) / 0.28)
+        return nearlyClosed * (0.35 + 0.65 * clamp01((maxRound - 0.15) / 0.35))
     }
 }
