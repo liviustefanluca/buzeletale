@@ -77,7 +77,7 @@ struct CompanionDemoView: View {
         .padding(.bottom, 24)
     }
 
-    /// Cycles through rest, "a", smile, "u", "o", pressed lips and tongue out, easing between them.
+    /// Cycles through rest, "a", smile, "u", "o", pressed lips and the tongue out, left, right, up and down, easing between them.
     static func demoLips(_ t: TimeInterval) -> LipShape {
         let shapes: [LipShape] = [
             .rest,
@@ -87,6 +87,10 @@ struct CompanionDemoView: View {
             LipShape(open: 0.5, smile: 0, pucker: 0.3, funnel: 0.9, thin: 0),
             LipShape(open: 0, smile: 0.2, pucker: 0, funnel: 0, thin: 0.9),
             LipShape(open: 0.35, smile: 0.1, pucker: 0, funnel: 0, thin: 0, tongue: 1),
+            LipShape(open: 0.35, smile: 0.1, pucker: 0, funnel: 0, thin: 0, tongue: 1, tongueX: -1, tongueY: -0.2),
+            LipShape(open: 0.35, smile: 0.1, pucker: 0, funnel: 0, thin: 0, tongue: 1, tongueX: 1, tongueY: -0.2),
+            LipShape(open: 0.4, smile: 0, pucker: 0, funnel: 0, thin: 0, tongue: 1, tongueX: 0, tongueY: -1),
+            LipShape(open: 0.4, smile: 0, pucker: 0, funnel: 0, thin: 0, tongue: 1, tongueX: 0, tongueY: 1),
         ]
         let step = 1.3
         let i = Int(t / step) % shapes.count
