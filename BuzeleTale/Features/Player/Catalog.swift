@@ -11,8 +11,8 @@ import SwiftUI
 // Descoperă artists (isNew): EMAA, Theo Rose, Roxen, Olivia Addams, all with "℗ Global Records" releases on iTunes RO.
 // Roxen moved to Universal in 2025; her tracks here are from her Global era.
 // Everything that happens inside BuzeleTale (takes, scores, players, followers) is invented test data.
-// Only "Valuri Mari" by The Motans is playable: its `songId` points at the real song in `Services.library`
-// (licensed audio in Resources/Songs/Licensed, event use only, never committed).
+// Playable: "Valuri Mari" by The Motans and a 21 s clip of Theo Rose's "Nu mă duc la club"; their `songId` points at
+// the real song in `Services.library` (licensed audio in Resources/Songs/Licensed, event use only, never committed).
 // No album artwork is used: covers are drawn from each album's colors.
 
 struct CatalogArtist: Identifiable, Hashable {
@@ -376,6 +376,8 @@ enum Catalog {
               colors: [c("#FFE3A6"), c("#5A3A10")]),
         .init(id: "theo-ceai", artistId: "theo", title: "Ceai langa tine", kind: .single, released: day(2026, 7, 14),
               colors: [c("#FFB08A"), c("#4A1A0A")]),
+        .init(id: "theo-club", artistId: "theo", title: "Nu mă duc la club", kind: .single, released: day(2024, 6, 15),
+              colors: [c("#FF2D6F"), c("#3A0418")]),
         .init(id: "roxen-ufo", artistId: "roxen", title: "UFO", kind: .single, released: day(2022, 2, 10),
               colors: [c("#C08BFF"), c("#24083F")]),
         .init(id: "roxen-alt-dreams", artistId: "roxen", title: "Alternative Dreams", kind: .album, released: day(2024, 5, 10),
@@ -508,6 +510,8 @@ enum Catalog {
               chart: nil, songId: nil, takes: 11_800, topScore: 9_330),
         .init(id: "theo-rai", albumId: "theo-rai", artistId: "theo", title: "Rai pe Pământ", length: 216,
               chart: nil, songId: nil, takes: 7_200, topScore: 9_160),
+        .init(id: "theo-club", albumId: "theo-club", artistId: "theo", title: "Nu mă duc la club (feat. DOMINO & Alessandra)",
+              length: 210, chart: nil, songId: "nu-ma-duc-la-club", takes: 23_500, topScore: 9_520),
         .init(id: "theo-ceai", albumId: "theo-ceai", artistId: "theo", title: "Ceai langa tine", length: 149,
               chart: nil, songId: nil, takes: 2_900, topScore: 8_980),
         .init(id: "roxen-ufo", albumId: "roxen-ufo", artistId: "roxen", title: "UFO", length: 172,

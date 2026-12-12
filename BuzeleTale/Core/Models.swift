@@ -16,6 +16,37 @@ struct LyricWord: Codable, Hashable, Identifiable {
     var phones: [PhoneSpan]? = nil
 }
 
+extension LyricWord {
+    /// Karaoke sweep as (song time, revealed fraction of the word) points. With per-letter phones the sweep follows
+    /// the singer, so a held last vowel keeps the cursor on that letter instead of slowing the whole word.
+    /// Without phones (or when they do not match the letters) it runs linearly from start to end.
+    var sweepPoints: [(TimeInterval, Double)] {
+        let end = max(self.end, start + 0.05)
+        let chars = Array(text)
+        let letters = chars.indices.filter { chars[$0].isLetter }
+        guard let phones, !phones.isEmpty, phones.count == letters.count else { return [(start, 0), (end, 1)] }
+        let n = Double(chars.count)
+        var pts: [(TimeInterval, Double)] = [(start, 0)]
+        for (k, p) in phones.enumerated() {
+            let a = max(p.start, pts.last!.0)
+            pts.append((a, Double(letters[k]) / n))
+        }
+        pts.append((max(end, pts.last!.0), 1))
+        return pts
+    }
+
+    /// Revealed fraction of the word at song time `t` (0 before it starts, 1 once it ends).
+    func sweep(at t: TimeInterval) -> Double {
+        let pts = sweepPoints
+        guard let first = pts.first, t > first.0 else { return 0 }
+        for i in 1..<pts.count where t < pts[i].0 {
+            let (t0, v0) = pts[i - 1], (t1, v1) = pts[i]
+            return t1 > t0 ? v0 + (v1 - v0) * (t - t0) / (t1 - t0) : v1
+        }
+        return 1
+    }
+}
+
 /// One aligned letter. `start` is when the aligner hears it; it lasts until the next letter starts.
 struct PhoneSpan: Codable, Hashable {
     var ch: String
@@ -82,6 +113,11 @@ struct FaceSample: Codable, Hashable {
     var roll: Float
     /// ARKit tongueOut, 0...1. Optional so takes and references saved before it still decode.
     var tongueOut: Float? = nil
+    /// Averages of mouthUpperUpLeft/Right and mouthLowerDownLeft/Right: lips drawn back off the teeth.
+    /// They tell ș/j (lips forward but parted, teeth showing) from u (lips tight, teeth hidden).
+    /// Optional so older takes and references still decode.
+    var mouthUpperUp: Float? = nil
+    var mouthLowerDown: Float? = nil
 
     static let empty = FaceSample(t: 0, tracked: false, jawOpen: 0, mouthClose: 0, mouthFunnel: 0,
                                   mouthPucker: 0, mouthSmile: 0, mouthPress: 0, mouthRoll: 0,

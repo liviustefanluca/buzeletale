@@ -102,7 +102,7 @@ struct TrackScreen: View {
 
     @ViewBuilder
     private func cover(_ t: CatalogTrack) -> some View {
-        if t.songId != nil, let url = Bundle.main.url(forResource: "valuri-mari-bg", withExtension: "jpg"),
+        if t.songId == "valuri-mari", let url = Bundle.main.url(forResource: "valuri-mari-bg", withExtension: "jpg"),
            let img = UIImage(contentsOfFile: url.path) {
             Image(uiImage: img)
                 .resizable()

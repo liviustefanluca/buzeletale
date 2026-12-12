@@ -2,8 +2,6 @@ import SwiftUI
 
 /// Caută: one search across artists, songs, albums and players, with a top result like a music app.
 struct SearchScreen: View {
-    var focusTick: Int
-
     @Environment(PlayerState.self) private var state
     @State private var query = ""
     @State private var scope: Catalog.SearchScope = .all
@@ -42,7 +40,6 @@ struct SearchScreen: View {
         }
         .tabBarInset()
         .background(Theme.background.ignoresSafeArea())
-        .onChange(of: focusTick) { focused = true }
     }
 
     // MARK: Bar

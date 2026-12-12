@@ -136,7 +136,8 @@ struct ChallengePicker: View {
             .offset(y: appeared ? 0 : 700)
         }
         .onAppear {
-            if songId == nil { songId = songs.first?.id }
+            // Valuri Mari stays the default pick: it is the rehearsed demo song.
+            if songId == nil { songId = (songs.first { $0.id == "valuri-mari" } ?? songs.first)?.id }
             withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { appeared = true }
         }
         .onChange(of: duel.nearby) { _, nearby in

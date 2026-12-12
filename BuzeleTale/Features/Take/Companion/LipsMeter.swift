@@ -44,6 +44,12 @@ struct LipShape: Equatable {
         let pucker = c((s.mouthPucker - 0.06) / 0.42)
         // Clearly rounded ("o" funnel, "u" pucker) hides the teeth; the milder forward push of ș/j keeps them.
         let rounded = min(1, max(0, max((funnel - 0.45) / 0.3, (pucker - 0.6) / 0.3)))
+        // ș/j often pucker as much as "u" in ARKit. What differs is that the lips are drawn back off the teeth
+        // (upper lip up, lower lip down), so the teeth show through the rounded opening.
+        let bared = c((max(s.mouthUpperUp ?? 0, s.mouthLowerDown ?? 0) - 0.15) / 0.2)
+        let jawShut = c((0.22 - s.jawOpen) / 0.1)
+        // ș/j parts the teeth a little and flares the lips, so ARKit's jaw reads higher than on s/z: allow more.
+        let jawNotWide = c((0.4 - s.jawOpen) / 0.15)
         self.init(open: c(s.opening),
                   smile: c(s.mouthSmile),
                   pucker: pucker,
@@ -52,7 +58,8 @@ struct LipShape: Equatable {
                   tongue: c(s.tongueOut ?? 0),
                   // Teeth together: the lips have parted a little while the jaw stays nearly shut,
                   // and they are not rounded (a small-jaw "o" or "u" would otherwise show tooth rows).
-                  teeth: c((s.opening - 0.03) / 0.05) * c((0.22 - s.jawOpen) / 0.1) * (1 - rounded),
+                  // Bared lips show the teeth even when rounded.
+                  teeth: max(jawShut * c((s.opening - 0.03) / 0.05) * (1 - rounded), jawNotWide * bared),
                   // Lower lip rolled in under the upper teeth, jaw nearly shut.
                   labio: c((s.mouthRoll - 0.2) / 0.3) * c((0.25 - s.jawOpen) / 0.12))
     }
@@ -242,9 +249,9 @@ struct LipsGeometry {
         let roundGap = w * (0.8 * funnel + 0.3 * pucker * (1 - funnel)) * (1 - 0.5 * CGFloat(s.teeth))
         // A tongue out needs the lips parted around it.
         let tongueOut = CGFloat(s.tongue)
-        // Teeth together and teeth on the lip need a small gap to show through.
+        // Teeth together and teeth on the lip need a gap to show through: wide enough for both rows on ș/j.
         let gap = max(16 * open, roundGap, 7 * tongueOut,
-                      5 * CGFloat(s.teeth), 3 * CGFloat(s.labio))
+                      7 * CGFloat(s.teeth), 3 * CGFloat(s.labio))
         innerTop = center.y - gap * 0.35
         innerBottom = center.y + gap * 0.65
 

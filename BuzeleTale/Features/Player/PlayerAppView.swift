@@ -8,7 +8,6 @@ struct PlayerAppView: View {
     @State private var state = PlayerState()
     @State private var tab: Tab = .home
     @State private var paths: [Tab: [Route]] = [:]
-    @State private var searchFocusTick = 0
     @State private var topInset: CGFloat = 0
     @StateObject private var duel = DuelSession()
     @State private var thanks = ThanksInbox()
@@ -19,7 +18,7 @@ struct PlayerAppView: View {
             ZStack {
                 stack(.home) { HomeScreen() }
                     .opacity(tab == .home ? 1 : 0)
-                stack(.search) { SearchScreen(focusTick: searchFocusTick) }
+                stack(.search) { SearchScreen() }
                     .opacity(tab == .search ? 1 : 0)
                 stack(.takes) { TakesScreen() }
                     .opacity(tab == .takes ? 1 : 0)
@@ -47,10 +46,8 @@ struct PlayerAppView: View {
                 if selected == tab {
                     // Second tap pops to the tab's root, like every music app.
                     withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { paths[selected] = [] }
-                    if selected == .search { searchFocusTick += 1 }
                 } else {
                     tab = selected
-                    if selected == .search && (paths[.search] ?? []).isEmpty { searchFocusTick += 1 }
                 }
             }
         }

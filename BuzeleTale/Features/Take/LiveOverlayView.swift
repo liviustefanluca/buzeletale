@@ -622,9 +622,7 @@ struct KaraokeWord: View {
 
     private var sweepProgress: CGFloat {
         if judgement != nil { return 1 }
-        let span = word.end - word.start
-        guard span > 0 else { return t >= word.start ? 1 : 0 }
-        return CGFloat(min(1, max(0, (t - word.start) / span)))
+        return CGFloat(word.sweep(at: t))
     }
 }
 

@@ -133,6 +133,7 @@ final class TakeViewModel: ObservableObject {
     private var ticksSentToVideo = 0
     private var recordingStartError: String?
     private var samples: [FaceSample] = []
+    private var practiceLogSaved = false
     private var neutral: [FaceSample] = []
     private var calibrationAccum: TimeInterval = 0
     private var lastCalibrationHost: TimeInterval?
@@ -233,6 +234,8 @@ final class TakeViewModel: ObservableObject {
         guard !tornDown else { return }
         // Leaving the results screen before the export finished: keep the score anyway.
         if phase == .results, !submitted { submit(videoPath: nil) }
+        // A practice run closed with ✕ before the end still keeps its face samples for tuning.
+        if mode == .practice, !practiceLogSaved, !samples.isEmpty { Self.savePracticeLog(buildLog()) }
         tornDown = true
         loopTask?.cancel()
         exportTask?.cancel()
@@ -549,7 +552,9 @@ final class TakeViewModel: ObservableObject {
         finishScorer()
 
         if mode == .practice {
-            _ = buildLog()   // fills the word counts for the practice screen
+            let log = buildLog()   // fills the word counts for the practice screen
+            Self.savePracticeLog(log)
+            practiceLogSaved = true
             phase = .practiceDone
             return
         }
@@ -601,6 +606,27 @@ final class TakeViewModel: ObservableObject {
     private func fadeOutAudio() {
         guard let p = player else { return }
         p.setVolume(Self.resultsMusicVolume, fadeDuration: 1.2)
+    }
+
+    /// Practice runs are not ranked, but their face samples are kept (last 10, never shown in the app) so mouth
+    /// shapes can be tuned from real faces: Application Support/BuzeleTale/PracticeLogs/<song>-<time>.json.
+    private static func savePracticeLog(_ log: TakeLog) {
+        let dir = LibraryFiles.directory("PracticeLogs")
+        let stamp = Int(log.startedAt.timeIntervalSince1970)
+        let url = dir.appendingPathComponent("\(LibraryFiles.safeName(log.songId))-\(stamp).json")
+        DispatchQueue.global(qos: .utility).async {
+            guard let data = try? JSONEncoder().encode(log) else { return }
+            try? data.write(to: url, options: .atomic)
+            let fm = FileManager.default
+            let old = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+                .sorted { a, b in
+                    let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    return da > db
+                }
+                .dropFirst(10)
+            for u in old { try? fm.removeItem(at: u) }
+        }
     }
 
     private func buildLog() -> TakeLog {

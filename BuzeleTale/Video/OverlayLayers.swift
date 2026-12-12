@@ -670,9 +670,6 @@ final class OverlayComposer {
         let root = CALayer()
         root.frame = frame
         let bounds = root.bounds
-        let start = vt(word.start)
-        let end = max(vt(word.end), start + 0.05)
-
         // Outline: stroke-only text, padded so the stroke is not clipped, revealed by a growing sweep mask.
         let pad: CGFloat = 10
         let padded = bounds.insetBy(dx: -pad, dy: -pad)
@@ -689,7 +686,9 @@ final class OverlayComposer {
         sweepMask.anchorPoint = CGPoint(x: 0, y: 0.5)
         sweepMask.bounds = CGRect(origin: .zero, size: padded.size)
         sweepMask.position = CGPoint(x: 0, y: padded.height / 2)
-        sweepMask.add(OverlayAnim.keyframes("transform.scale.x", [(start, 0.0001), (end, 1.0)]), forKey: "sweep")
+        // Same per-letter sweep as the live view (LyricWord.sweepPoints), so held vowels hold the cursor here too.
+        let sweepFrames: [(TimeInterval, Any)] = word.sweepPoints.map { (vt($0.0), max(0.0001, $0.1)) }
+        sweepMask.add(OverlayAnim.keyframes("transform.scale.x", sweepFrames), forKey: "sweep")
         sweep.mask = sweepMask
 
         let outline = CALayer()
