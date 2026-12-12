@@ -5,9 +5,9 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-/// Hands an AVAudioPlayer from the loading task to the main actor (it is not touched concurrently).
+/// Hands the SongPlayer from the loading task to the main actor (it is not touched concurrently).
 private struct PlayerBox: @unchecked Sendable {
-    let player: AVAudioPlayer
+    let player: SongPlayer
 }
 
 /// Orchestrates one take: prepare → calibrate → countdown/live → results (or reference saved).
@@ -107,7 +107,7 @@ final class TakeViewModel: ObservableObject {
     private let sink: FrameSink
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     private var scorer: LipSyncScoring?
-    private var player: AVAudioPlayer?
+    private var player: SongPlayer?
     private var loudness: LoudnessCurve = .flat
     private var reference: ReferenceTrack?
     private var recorder: TakeRecording?
@@ -231,9 +231,7 @@ final class TakeViewModel: ObservableObject {
         let url = song.audioURL
         do {
             let box = try await Task.detached(priority: .userInitiated) { () throws -> PlayerBox in
-                let p = try AVAudioPlayer(contentsOf: url)
-                p.prepareToPlay()
-                return PlayerBox(player: p)
+                return PlayerBox(player: try SongPlayer(url: url))
             }.value
             player = box.player
         } catch {
@@ -356,12 +354,11 @@ final class TakeViewModel: ObservableObject {
             }
         }
 
-        player.currentTime = leadIn
-        player.volume = 1
         let latency = AVAudioSession.sharedInstance().outputLatency
-        let ok = player.play(atTime: player.deviceCurrentTime + Self.scheduleDelay)
-        let hostStart = CACurrentMediaTime() + Self.scheduleDelay
-        guard ok else {
+        let hostStart: TimeInterval
+        do {
+            hostStart = try player.play(from: leadIn, delay: Self.scheduleDelay)
+        } catch {
             fail("Nu am putut porni muzica.")
             return
         }
