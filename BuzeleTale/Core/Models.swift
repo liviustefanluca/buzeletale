@@ -119,16 +119,16 @@ struct ReferenceTrack: Codable, Hashable {
 }
 
 enum Judgement: String, Codable, Hashable {
-    /// APROAPE ("almost") sits between BUN and RATAT: half of BUN's points, and the combo keeps going.
+    /// .almost (HMM) sits between .good (SUPER) and .miss (UPS): half of SUPER's points, and the combo keeps going.
     case perfect, good, almost, miss
 
     /// On-screen label (Romanian).
     var label: String {
         switch self {
         case .perfect: return "PERFECT"
-        case .good: return "BUN"
-        case .almost: return "APROAPE"
-        case .miss: return "RATAT"
+        case .good: return "SUPER"
+        case .almost: return "HMM"
+        case .miss: return "UPS"
         }
     }
 }
