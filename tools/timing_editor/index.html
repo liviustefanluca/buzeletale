@@ -296,10 +296,8 @@ const T = { ruler: 22, wTop: 26, wH: 70, spTop: 100, spH: 90, wordTop: 196, word
 async function load() {
   D = await (await fetch("/data")).json();
   words = D.words; winStart = D.windowStart; winEnd = D.windowEnd;
-  // Studio-saved files carry each sound's own end (gaps allowed); aligner output only has starts.
-  words.forEach(w => (w.phones || []).forEach((p, i, a) => {
-    if (!D.phoneEnds || !(p.end > p.start)) p.end = i + 1 < a.length ? Math.max(p.start + .02, a[i + 1].start) : Math.max(p.start + .04, w.end);
-  }));
+  // Every sound is a clip with its own start and end; the app judges exactly that span.
+  words.forEach(w => (w.phones || []).forEach(p => { if (!(p.end > p.start)) p.end = p.start + .015; }));
   orig = JSON.parse(JSON.stringify(words));
   $("title").textContent = D.title; $("artist").textContent = D.artist;
   if (D.takeStart != null) $("section").textContent = `TAKE ${fmt(D.takeStart, 0)} → ${fmt(D.takeEnd, 0)}`;

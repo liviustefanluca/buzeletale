@@ -73,16 +73,21 @@ def main():
         out.append(f"[{tag(starts[idx[0]])}]{body.rstrip()} <{tag(ends[idx[-1]])}>")
     open(os.path.join(out_dir, f"{song_id}.lrc"), "w", encoding="utf-8").write("\n".join(out) + "\n")
     # Per-letter spans (original letters, diacritics kept) for viseme scoring in the app.
-    def phones(tok, sp):
+    # The aligner only pins where each letter starts (its own end is one frame), so each sound is written as a clip
+    # running to the next letter's start (the last one to the word's end). The app judges exactly this span, and
+    # BuzeleTale Studio shows and edits it.
+    def phones(tok, sp, word_end):
         out, k = [], 0
         for ch in tok:
             if romanize(ch) and k < len(sp):
-                out.append({"ch": ch.lower(), "start": round(base + sp[k].start * sec_per_frame, 3),
-                            "end": round(base + sp[k].end * sec_per_frame, 3)})
+                out.append({"ch": ch.lower(), "start": round(base + sp[k].start * sec_per_frame, 3)})
                 k += 1
+        for i, p in enumerate(out):
+            nxt = out[i + 1]["start"] if i + 1 < len(out) else word_end
+            p["end"] = round(max(p["start"] + 0.02, nxt), 3)
         return out
-    json.dump({"songId": song_id, "words": [
-        {"line": l, "text": t, "start": round(s, 3), "end": round(e, 3), "score": round(c, 3), "phones": phones(t, sp)}
+    json.dump({"songId": song_id, "phoneEnds": True, "words": [
+        {"line": l, "text": t, "start": round(s, 3), "end": round(e, 3), "score": round(c, 3), "phones": phones(t, sp, round(e, 3))}
         for (l, t), s, e, c, sp in zip(words, starts, ends, scores, spans)]},
         open(os.path.join(out_dir, f"{song_id}-words.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 

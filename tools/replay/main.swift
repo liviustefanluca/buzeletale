@@ -13,7 +13,7 @@ let aw = awFile.words
 var lines: [LyricLine] = []
 for (i, w) in aw.enumerated() {
     var phones = w.phones ?? []
-    if awFile.phoneEnds != true { for k in phones.indices { phones[k].end = k + 1 < phones.count ? max(phones[k].start + 0.02, phones[k + 1].start) : max(phones[k].start + 0.04, w.end) } }
+    for k in phones.indices { phones[k].end = max(phones[k].end, phones[k].start + 0.015) }   // clip's own span
     let lw = LyricWord(id: i, text: w.text, start: w.start, end: w.end, phones: phones)
     if lines.last?.id == w.line { lines[lines.count - 1].words.append(lw) } else { lines.append(LyricLine(id: w.line, words: [lw])) }
 }

@@ -237,7 +237,7 @@ func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample], contrast: Vo
         var sum = 0.0, wsum = 0.0
         for (v, p, wt) in judged {
             let a = p.start + lag - VisemeTuning.pad
-            let b = max(p.end, p.start + 0.06) + lag + VisemeTuning.pad
+            let b = p.end + lag + VisemeTuning.pad
             let window = samples.filter { $0.tracked && $0.t >= a && $0.t <= b }
             let s = window.isEmpty ? 0 : visemeMatch(v, window)
             sum += s * wt
@@ -250,7 +250,7 @@ func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample], contrast: Vo
     var feats: [(Viseme, VowelFeatures?, [ScoredSample], Double)] = []
     for (v, p, wt) in judged {
         let a = p.start + bestLag - VisemeTuning.pad
-        let b = max(p.end, p.start + 0.06) + bestLag + VisemeTuning.pad
+        let b = p.end + bestLag + VisemeTuning.pad
         let window = samples.filter { $0.tracked && $0.t >= a && $0.t <= b }
         feats.append((v, v.isVowel && !window.isEmpty ? vowelFeatures(window) : nil, window, wt))
     }
