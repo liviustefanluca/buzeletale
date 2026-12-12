@@ -154,7 +154,7 @@ final class SongLibrary: SongLibraryProviding {
                 // A letter lasts until the next one starts; the last one until the word ends.
                 if let ph = a.phones, !ph.isEmpty {
                     w.phones = ph.enumerated().map { i, p in
-                        PhoneSpan(ch: p.ch, start: p.start, end: i + 1 < ph.count ? max(p.start + 0.02, ph[i + 1].start) : max(p.start + 0.04, a.end))
+                        PhoneSpan(ch: p.ch, start: p.start, end: i + 1 < ph.count ? max(p.start + 0.02, ph[i + 1].start) : max(p.start + 0.04, a.end), v: p.v)
                     }
                 }
                 return w

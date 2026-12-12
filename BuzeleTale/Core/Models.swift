@@ -21,6 +21,8 @@ struct PhoneSpan: Codable, Hashable {
     var ch: String
     var start: TimeInterval
     var end: TimeInterval
+    /// Manual mouth-shape override from BuzeleTale Studio: closed, round, open, spread, mid, labio, or none (not judged).
+    var v: String? = nil
 }
 
 struct LyricLine: Codable, Hashable, Identifiable {

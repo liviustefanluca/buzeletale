@@ -13,6 +13,20 @@ enum Viseme {
     case spread        // i î â: narrow, not rounded
     case rounded       // o u: lips rounded
 
+    /// Studio override wins over the letter; "none" means the sound is not judged.
+    init?(override: String?, letter: String) {
+        switch override {
+        case nil: self.init(letter: letter)
+        case "closed": self = .bilabial
+        case "labio": self = .labiodental
+        case "open": self = .open
+        case "mid": self = .mid
+        case "spread": self = .spread
+        case "round": self = .rounded
+        default: return nil
+        }
+    }
+
     init?(letter: String) {
         switch letter {
         case "m", "b", "p": self = .bilabial
@@ -123,7 +137,7 @@ extension Viseme {
 func visemeShapeScore(_ word: LyricWord, _ samples: [ScoredSample], contrast: VowelContrast? = nil) -> Double? {
     guard let phones = word.phones, !phones.isEmpty else { return nil }
     let judged = phones.compactMap { p -> (Viseme, PhoneSpan)? in
-        guard let v = Viseme(letter: p.ch) else { return nil }
+        guard let v = Viseme(override: p.v, letter: p.ch) else { return nil }
         return (v, p)
     }
     guard !judged.isEmpty else { return nil }
