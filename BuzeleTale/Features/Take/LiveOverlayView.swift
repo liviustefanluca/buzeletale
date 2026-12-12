@@ -503,38 +503,195 @@ struct KaraokeView: View {
     }
 }
 
+/// One lyric word.
+/// While it is sung, only the letter OUTLINES sweep in (cyan), so the fill stays free for the verdict.
+/// The verdict colors the fill at once with a pop: PERFECT gets a moving gold shimmer and a sparkle burst,
+/// BUN a lime fill, RATAT a dimmed orange.
 struct KaraokeWord: View {
     let word: LyricWord
     let t: TimeInterval
     let judgement: Judgement?
+    /// Song time the verdict arrived, for the pop and the sparkles.
+    @State private var judgedAt: TimeInterval?
+
+    static let fontSize: CGFloat = 36
+    static let outlineWidth: CGFloat = 1.8
+    static let gold = Color(hex: "#FFD447")
 
     var body: some View {
-        let progress = fillProgress
-        let fill = judgement.map(Theme.color(for:)) ?? Theme.pink
-        let active = t >= word.start && t < word.end
+        let progress = sweepProgress
+        let active = t >= word.start && t < word.end && judgement == nil
+        let age = judgedAt.map { max(0, t - $0) }
+        let pop: CGFloat = age.map { a in a < 0.32 ? 1 + 0.3 * CGFloat(sin(.pi * a / 0.32)) : 1 } ?? 1
+
         Text(word.text)
-            .font(Theme.display(36))
-            .foregroundStyle(.white.opacity(0.9))
-            .overlay {
-                Text(word.text)
-                    .font(Theme.display(36))
-                    .foregroundStyle(fill)
+            .font(Theme.display(Self.fontSize))
+            .foregroundStyle(fillStyle)
+            .background {
+                // Fake stroke: the word drawn in the outline color, nudged in eight directions,
+                // revealed left to right with the sung part.
+                outline(color: outlineColor)
                     .mask(alignment: .leading) {
                         GeometryReader { g in
-                            Rectangle().frame(width: g.size.width * progress)
+                            Rectangle().frame(width: (g.size.width + Self.outlineWidth * 2) * progress)
+                                .offset(x: -Self.outlineWidth)
                         }
                     }
+                    .opacity(outlineOpacity)
             }
-            .shadow(color: fill.opacity(progress > 0 ? 0.7 : 0), radius: 10)
-            .scaleEffect(active ? 1.1 : 1, anchor: .bottom)
+            .overlay {
+                if judgement == .perfect, let age {
+                    PerfectSparkles(seed: word.id, age: age, t: t)
+                        .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 10)
+            .scaleEffect((active ? 1.08 : 1) * pop, anchor: .bottom)
             .animation(.spring(response: 0.2, dampingFraction: 0.6), value: active)
+            .onChange(of: judgement) { old, new in
+                if old == nil, new != nil { judgedAt = t }
+            }
     }
 
-    private var fillProgress: CGFloat {
+    // MARK: Pieces
+
+    private func outline(color: Color) -> some View {
+        let w = Self.outlineWidth
+        let offsets: [CGSize] = [
+            CGSize(width: -w, height: 0), CGSize(width: w, height: 0),
+            CGSize(width: 0, height: -w), CGSize(width: 0, height: w),
+            CGSize(width: -w * 0.7, height: -w * 0.7), CGSize(width: w * 0.7, height: -w * 0.7),
+            CGSize(width: -w * 0.7, height: w * 0.7), CGSize(width: w * 0.7, height: w * 0.7),
+        ]
+        return ZStack {
+            ForEach(offsets.indices, id: \.self) { i in
+                Text(word.text)
+                    .font(Theme.display(Self.fontSize))
+                    .foregroundStyle(color)
+                    .offset(offsets[i])
+            }
+        }
+    }
+
+    private var fillStyle: AnyShapeStyle {
+        switch judgement {
+        case nil:
+            return AnyShapeStyle(Color.white.opacity(0.92))
+        case .perfect:
+            // Gold shimmer sweeping across the word, through white and brand pink.
+            let phase = CGFloat((t * 0.9).truncatingRemainder(dividingBy: 1))
+            return AnyShapeStyle(LinearGradient(
+                colors: [Self.gold, .white, Self.gold, Theme.pink, Self.gold],
+                startPoint: UnitPoint(x: -1 + 2 * phase, y: 0.2),
+                endPoint: UnitPoint(x: 1 + 2 * phase, y: 0.8)))
+        case .good:
+            return AnyShapeStyle(Theme.lime)
+        case .miss:
+            return AnyShapeStyle(Theme.miss.opacity(0.8))
+        }
+    }
+
+    private var outlineColor: Color {
+        switch judgement {
+        case nil: return Theme.cyan
+        case .perfect: return Theme.pink
+        case .good: return Color(hex: "#2E5A00")
+        case .miss: return .black
+        }
+    }
+
+    private var glowColor: Color {
+        switch judgement {
+        case nil: return Theme.cyan
+        case .perfect: return Self.gold
+        case .good: return Theme.lime
+        case .miss: return .clear
+        }
+    }
+
+    private var outlineOpacity: Double {
+        guard judgement != nil else { return 1 }
+        // Verdict outlines settle to a thin edge that keeps the colored word readable.
+        return judgement == .miss ? 0.35 : 0.9
+    }
+
+    private func glowOpacity(progress: CGFloat, age: TimeInterval?) -> Double {
+        switch judgement {
+        case nil: return progress > 0 ? 0.45 : 0
+        case .perfect:
+            let flash = age.map { max(0, 1 - $0 / 0.6) } ?? 0
+            return 0.7 + 0.3 * flash
+        case .good: return 0.55
+        case .miss: return 0
+        }
+    }
+
+    private var sweepProgress: CGFloat {
         if judgement != nil { return 1 }
         let span = word.end - word.start
         guard span > 0 else { return t >= word.start ? 1 : 0 }
         return CGFloat(min(1, max(0, (t - word.start) / span)))
+    }
+}
+
+/// Sparkle burst on a PERFECT word, then a few slow twinkles while the line is on screen.
+struct PerfectSparkles: View {
+    let seed: Int
+    let age: TimeInterval
+    let t: TimeInterval
+
+    var body: some View {
+        Canvas { c, size in
+            var rng = SeededRandom(seed: UInt64(truncatingIfNeeded: seed &* 7919 &+ 17))
+            let burst = 0.75
+            for i in 0..<7 {
+                let fx = CGFloat(rng.next()), fy = CGFloat(rng.next())
+                let p = CGPoint(x: size.width * (-0.05 + 1.1 * fx), y: size.height * (-0.1 + 1.2 * fy))
+                let color: Color = i % 3 == 0 ? .white : (i % 3 == 1 ? KaraokeWord.gold : Theme.pink)
+                if age < burst {
+                    // Burst: stars fly a little outward from the word's center, grow, then fade.
+                    let k = age / burst
+                    let out = CGPoint(x: (p.x - size.width / 2) * 0.35 * k, y: (p.y - size.height / 2) * 0.5 * k)
+                    var s = c
+                    s.opacity = 1 - k * k
+                    s.fill(Self.star(at: CGPoint(x: p.x + out.x, y: p.y + out.y), r: 3 + 6 * sin(.pi * min(1, k * 1.4))),
+                           with: .color(color))
+                } else if i < 3 {
+                    // Twinkle: each star blinks on its own slow cycle.
+                    let phase = (t * 0.8 + Double(rng.next()) * 3).truncatingRemainder(dividingBy: 1.6) / 1.6
+                    guard phase < 0.5 else { continue }
+                    var s = c
+                    s.opacity = sin(.pi * phase / 0.5) * 0.9
+                    s.fill(Self.star(at: p, r: 3.5), with: .color(color))
+                }
+            }
+        }
+        .padding(-12)
+    }
+
+    static func star(at p: CGPoint, r: CGFloat) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: p.x, y: p.y - r))
+        path.addQuadCurve(to: CGPoint(x: p.x + r, y: p.y), control: p)
+        path.addQuadCurve(to: CGPoint(x: p.x, y: p.y + r), control: p)
+        path.addQuadCurve(to: CGPoint(x: p.x - r, y: p.y), control: p)
+        path.addQuadCurve(to: CGPoint(x: p.x, y: p.y - r), control: p)
+        return path
+    }
+}
+
+/// Small deterministic generator so each word's sparkles sit in the same spots every frame.
+struct SeededRandom {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed == 0 ? 0x9E3779B97F4A7C15 : seed }
+
+    /// 0...1
+    mutating func next() -> Double {
+        state ^= state << 13
+        state ^= state >> 7
+        state ^= state << 17
+        return Double(state % 10_000) / 10_000
     }
 }
 

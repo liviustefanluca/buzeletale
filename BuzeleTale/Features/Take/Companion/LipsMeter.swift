@@ -89,18 +89,20 @@ struct LipsMeter: View {
                                                   width: g.halfWidth * 0.9, height: 9)),
                            with: .color(Color(hex: "#B23A5A").opacity(min(1, shape.open * 1.4))))
             }
-            c.fill(g.upper, with: .color(upperColor))
-            c.fill(g.lower, with: .color(lowerColor))
-
-            // Gloss.
-            c.fill(Path(ellipseIn: CGRect(x: g.center.x + 3, y: g.innerBottom + g.lowerThickness * 0.35,
-                                          width: g.halfWidth * 0.4, height: 3.5)),
-                   with: .color(.white.opacity(0.35)))
-            c.fill(Path(ellipseIn: CGRect(x: g.center.x - g.halfWidth * 0.55, y: g.innerTop - g.upperThickness * 0.7,
-                                          width: g.halfWidth * 0.25, height: 2.5)),
-                   with: .color(.white.opacity(0.3)))
-
-            if let tongue = g.tongue {
+            let upperGloss = Path(ellipseIn: CGRect(x: g.center.x - g.halfWidth * 0.55,
+                                                    y: g.innerTop - g.upperThickness * 0.7,
+                                                    width: g.halfWidth * 0.25, height: 2.5))
+            let lowerGloss = Path(ellipseIn: CGRect(x: g.center.x + 3, y: g.innerBottom + g.lowerThickness * 0.35,
+                                                    width: g.halfWidth * 0.4, height: 3.5))
+            func drawUpper() {
+                c.fill(g.upper, with: .color(upperColor))
+                c.fill(upperGloss, with: .color(.white.opacity(0.3)))
+            }
+            func drawLower() {
+                c.fill(g.lower, with: .color(lowerColor))
+                c.fill(lowerGloss, with: .color(.white.opacity(0.35)))
+            }
+            func drawTongue(_ tongue: LipsGeometry.Tongue) {
                 let tongueColor = tracked ? Color(hex: "#F2608A") : Color(white: 0.55)
                 // A capsule along the tongue's center line, so it can point any way.
                 c.stroke(tongue.spine, with: .color(tongueColor),
@@ -110,6 +112,22 @@ struct LipsMeter: View {
                          style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
                 c.fill(Path(ellipseIn: CGRect(x: tongue.shine.x - 2, y: tongue.shine.y - 1.25, width: 4, height: 2.5)),
                        with: .color(.white.opacity(0.35)))
+            }
+
+            // The tongue comes out from between the lips: the lip it slides past covers its root.
+            if let tongue = g.tongue {
+                if tongue.pointsUp {
+                    drawUpper()
+                    drawTongue(tongue)
+                    drawLower()
+                } else {
+                    drawLower()
+                    drawTongue(tongue)
+                    drawUpper()
+                }
+            } else {
+                drawUpper()
+                drawLower()
             }
         }
         .frame(width: Self.size.width, height: Self.size.height + 2 * Self.overhang)
@@ -138,6 +156,8 @@ struct LipsGeometry {
         let groove: Path
         let halfWidth: CGFloat
         let shine: CGPoint
+        /// Pointing up it slides out over the upper lip, so the lower lip covers its root instead.
+        let pointsUp: Bool
     }
 
     /// Present only when the tongue is out; drawn over the lips.
@@ -229,7 +249,8 @@ struct LipsGeometry {
         // pointing up it covers the upper lip, sideways it reaches past a corner.
         if tongueOut > 0.08 {
             let halfW = min(w * 0.4, 6.5 + 2 * tongueOut)
-            let root = CGPoint(x: center.x, y: innerTop + (innerBottom - innerTop) * 0.35)
+            // Root on the line between the lips, so whichever lip covers it hides where it starts.
+            let root = CGPoint(x: center.x, y: (innerTop + innerBottom) / 2)
             let reach = (innerBottom - root.y) + lowerThickness * 0.45 + 9 * tongueOut
             let tx = CGFloat(s.tongueX)
             let ty = CGFloat(s.tongueY)
@@ -247,7 +268,8 @@ struct LipsGeometry {
             groove.addQuadCurve(to: CGPoint(x: root.x + dx * 0.6, y: root.y + dy * 0.6),
                                 control: CGPoint(x: bend.x, y: (root.y + bend.y) / 2))
             tongue = Tongue(spine: spine, groove: groove, halfWidth: halfW,
-                            shine: CGPoint(x: tipCenter.x + halfW * 0.35, y: tipCenter.y - halfW * 0.2))
+                            shine: CGPoint(x: tipCenter.x + halfW * 0.35, y: tipCenter.y - halfW * 0.2),
+                            pointsUp: ty < -0.3)
         } else {
             tongue = nil
         }

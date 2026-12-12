@@ -36,6 +36,9 @@ struct CompanionDemoView: View {
                         .zIndex(1)
                     SyncMeter(sync: sync)
                     Spacer()
+                    let karaoke = Self.demoKaraoke(t)
+                    KaraokeView(lines: [karaoke.line], t: t, judgements: karaoke.judgements)
+                        .padding(.bottom, 8)
                     controls(t: t)
                 }
                 .padding(.horizontal, 16)
@@ -75,6 +78,26 @@ struct CompanionDemoView: View {
         .buttonStyle(.bordered)
         .tint(.white)
         .padding(.bottom, 24)
+    }
+
+    /// A four-word line sung on a loop: each word is judged a beat after it ends
+    /// (PERFECT, BUN, PERFECT, RATAT), so the highlight and verdict colors can be checked.
+    static func demoKaraoke(_ t: TimeInterval) -> (line: LyricLine, judgements: [Int: Judgement]) {
+        let period = 4.4
+        let loop = Int(t / period)
+        let lt = t - Double(loop) * period
+        let base = Double(loop) * period
+        let texts = ["Valuri", "mari", "ne", "poartă"]
+        let verdicts: [Judgement] = [.perfect, .good, .perfect, .miss]
+        var words: [LyricWord] = []
+        var judged: [Int: Judgement] = [:]
+        for (i, text) in texts.enumerated() {
+            let start = 0.3 + Double(i) * 0.75
+            let w = LyricWord(id: loop * 10 + i, text: text, start: base + start, end: base + start + 0.65)
+            words.append(w)
+            if lt >= start + 0.65 + 0.2 { judged[w.id] = verdicts[i] }
+        }
+        return (LyricLine(id: loop, words: words), judged)
     }
 
     /// Cycles through rest, "a", smile, "u", "o", pressed lips and the tongue out, left, right, up and down, easing between them.
