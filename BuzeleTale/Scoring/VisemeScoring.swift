@@ -15,7 +15,7 @@ enum Viseme {
     case spread        // i î â: narrow, not rounded
     case rounded       // o u: lips rounded
     case teeth         // s z ț: jaw nearly closed, teeth together, lips apart and not rounded
-    case protruded     // ș j: jaw nearly closed, lips pushed forward
+    case protruded     // ș j: teeth nearly together (like s) and lips pushed forward
 
     /// Studio override wins over the letter; "none" means the sound is not judged.
     init?(override: String?, letter: String) {
