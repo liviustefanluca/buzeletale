@@ -505,8 +505,8 @@ struct KaraokeView: View {
 
 /// One lyric word.
 /// While it is sung, only the letter OUTLINES sweep in (cyan), so the fill stays free for the verdict.
-/// The verdict colors the whole word at once with a pop and a soft glow: PERFECT pink with stars around it,
-/// BUN green, RATAT red.
+/// The verdict colors the whole word at once: PERFECT pink with a big pop, a soft glow and stars around it,
+/// BUN green with a small pop, RATAT stone grey, no pop and no glow.
 struct KaraokeWord: View {
     let word: LyricWord
     let t: TimeInterval
@@ -519,12 +519,22 @@ struct KaraokeWord: View {
     /// Verdict colors, soft neon (the video export uses the same values in OverlayPalette).
     static let neonPink = Color(hex: "#FF6EC7")
     static let neonGreen = Color(hex: "#6FE38A")
-    static let neonRed = Color(hex: "#F2545F")
+    /// RATAT: flat stone grey.
+    static let stone = Color(hex: "#8C8780")
+
+    /// How much the word swells when its verdict lands.
+    static func popAmount(_ judgement: Judgement?) -> CGFloat {
+        switch judgement {
+        case .perfect: return 0.32
+        case .good: return 0.1
+        case .miss, nil: return 0
+        }
+    }
 
     var body: some View {
         let progress = sweepProgress
         let age = judgedAt.map { max(0, t - $0) }
-        let pop: CGFloat = age.map { a in a < 0.32 ? 1 + 0.3 * CGFloat(sin(.pi * a / 0.32)) : 1 } ?? 1
+        let pop: CGFloat = age.map { a in a < 0.32 ? 1 + Self.popAmount(judgement) * CGFloat(sin(.pi * a / 0.32)) : 1 } ?? 1
 
         Text(word.text)
             .font(Theme.display(Self.fontSize))
@@ -581,7 +591,7 @@ struct KaraokeWord: View {
             return AnyShapeStyle(Color.white.opacity(0.92))
         case .perfect: return AnyShapeStyle(Self.neonPink)
         case .good: return AnyShapeStyle(Self.neonGreen)
-        case .miss: return AnyShapeStyle(Self.neonRed)
+        case .miss: return AnyShapeStyle(Self.stone)
         }
     }
 
@@ -598,7 +608,7 @@ struct KaraokeWord: View {
         case nil: return Theme.cyan
         case .perfect: return Self.neonPink
         case .good: return Self.neonGreen
-        case .miss: return Self.neonRed
+        case .miss: return .clear
         }
     }
 
@@ -614,7 +624,7 @@ struct KaraokeWord: View {
             let flash = age.map { max(0, 1 - $0 / 0.6) } ?? 0
             return 0.45 + 0.35 * flash
         case .good: return 0.35
-        case .miss: return 0.25
+        case .miss: return 0
         }
     }
 

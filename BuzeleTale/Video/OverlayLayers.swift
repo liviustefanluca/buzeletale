@@ -22,7 +22,8 @@ enum OverlayPalette {
     /// Lyric verdict colors, soft neon (same values as KaraokeWord in the live view).
     static let neonPink = hex("#FF6EC7")
     static let neonGreen = hex("#6FE38A")
-    static let neonRed = hex("#F2545F")
+    /// RATAT lyric: flat stone grey.
+    static let stone = hex("#8C8780")
     /// Unjudged lyric fill.
     static let lyricWhite = CGColor(red: 1, green: 1, blue: 1, alpha: 0.92)
     static let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
@@ -523,8 +524,8 @@ struct OverlayBuilder {
 
     /// One lyric word, matching the live view:
     /// - while it is sung only the letter OUTLINES sweep in (cyan); the fill stays white,
-    /// - the verdict colors the whole word at once with a pop and a soft glow:
-    ///   PERFECT pink with stars around it, BUN green, RATAT red.
+    /// - the verdict colors the whole word at once: PERFECT pink with a big pop, a soft glow and stars,
+    ///   BUN green with a small pop, RATAT stone grey with no pop and no glow.
     /// Colors sit on plain layers masked by text so they can be keyframed reliably.
     private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect, result: WordResult?) -> CALayer {
         let root = CALayer()
@@ -581,7 +582,7 @@ struct OverlayBuilder {
             switch judgement {
             case .perfect: color = OverlayPalette.neonPink
             case .good: color = OverlayPalette.neonGreen
-            case .miss: color = OverlayPalette.neonRed
+            case .miss: color = OverlayPalette.stone
             }
             fill.add(OverlayAnim.keyframes("backgroundColor",
                                            [(decided - 0.001, OverlayPalette.lyricWhite), (decided, color)]),
@@ -599,7 +600,7 @@ struct OverlayBuilder {
             switch judgement {
             case .perfect: (color, strength) = (OverlayPalette.neonPink, 0.6)
             case .good: (color, strength) = (OverlayPalette.neonGreen, 0.45)
-            case .miss: (color, strength) = (OverlayPalette.neonRed, 0.35)
+            case .miss: (color, strength) = (OverlayPalette.clear, 0)
             }
             glow.append((decided - 0.001, 0.5))
             glow.append((decided, strength))
@@ -610,9 +611,12 @@ struct OverlayBuilder {
 
         guard let decided, let judgement else { return root }
 
-        // Pop on the verdict.
-        root.add(OverlayAnim.keyframes("transform.scale", [(decided, 1.0), (decided + 0.11, 1.28), (decided + 0.32, 1.0)]),
-                 forKey: "pop")
+        // Pop on the verdict: big for PERFECT, small for BUN, none for RATAT.
+        let swell: Double = judgement == .perfect ? 1.32 : (judgement == .good ? 1.1 : 1.0)
+        if swell > 1 {
+            root.add(OverlayAnim.keyframes("transform.scale", [(decided, 1.0), (decided + 0.11, swell), (decided + 0.32, 1.0)]),
+                     forKey: "pop")
+        }
 
         if judgement == .perfect {
             for star in sparkles(seed: word.id, bounds: bounds, at: decided) { root.addSublayer(star) }
