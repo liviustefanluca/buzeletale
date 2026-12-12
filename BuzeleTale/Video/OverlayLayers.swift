@@ -19,10 +19,10 @@ enum OverlayPalette {
     static let lime = hex("#C6FF3D")
     static let cyan = hex("#3DE0FF")
     static let miss = hex("#FF5A36")
-    /// PERFECT lyric shimmer and glow.
-    static let gold = hex("#FFD447")
-    /// Edge around a BUN lyric word.
-    static let goodEdge = hex("#2E5A00")
+    /// Neon lyric verdict colors (same values as KaraokeWord in the live view).
+    static let neonPink = hex("#FF3EC8")
+    static let neonGreen = hex("#39FF14")
+    static let neonRed = hex("#FF2240")
     /// Unjudged lyric fill.
     static let lyricWhite = CGColor(red: 1, green: 1, blue: 1, alpha: 0.92)
     static let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
@@ -523,8 +523,8 @@ struct OverlayBuilder {
 
     /// One lyric word, matching the live view:
     /// - while it is sung only the letter OUTLINES sweep in (cyan); the fill stays white,
-    /// - the verdict colors the fill at once with a pop: PERFECT a moving gold shimmer, glow and sparkles,
-    ///   BUN lime, RATAT dimmed orange.
+    /// - the verdict colors the whole word at once with a pop, in neon with a glow:
+    ///   PERFECT pink with stars around it, BUN green, RATAT red.
     /// Colors sit on plain layers masked by text so they can be keyframed reliably.
     private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect, result: WordResult?) -> CALayer {
         let root = CALayer()
@@ -561,9 +561,10 @@ struct OverlayBuilder {
         if let decided, let judgement {
             let edge: CGColor
             switch judgement {
-            case .perfect: edge = OverlayPalette.pink
-            case .good: edge = OverlayPalette.goodEdge
-            case .miss: edge = OverlayPalette.shade(0.35)
+            // A pale core edge, like the bright tube of a neon sign.
+            case .perfect: edge = OverlayPalette.hex("#FFC2EF", alpha: 0.55)
+            case .good: edge = OverlayPalette.hex("#CCFFC0", alpha: 0.55)
+            case .miss: edge = OverlayPalette.hex("#FFC0C8", alpha: 0.55)
             }
             outline.add(OverlayAnim.keyframes("backgroundColor",
                                               [(decided - 0.001, OverlayPalette.cyan), (decided, edge)]),
@@ -580,9 +581,9 @@ struct OverlayBuilder {
         if let decided, let judgement {
             let color: CGColor
             switch judgement {
-            case .perfect: color = OverlayPalette.gold
-            case .good: color = OverlayPalette.lime
-            case .miss: color = OverlayPalette.hex("#FF5A36", alpha: 0.8)
+            case .perfect: color = OverlayPalette.neonPink
+            case .good: color = OverlayPalette.neonGreen
+            case .miss: color = OverlayPalette.neonRed
             }
             fill.add(OverlayAnim.keyframes("backgroundColor",
                                            [(decided - 0.001, OverlayPalette.lyricWhite), (decided, color)]),
@@ -590,7 +591,7 @@ struct OverlayBuilder {
         }
         root.addSublayer(fill)
 
-        // Glow: cyan while sung, then gold or lime.
+        // Glow: cyan while sung, then the neon verdict color.
         root.shadowOffset = .zero
         root.shadowRadius = 16
         root.shadowColor = OverlayPalette.cyan
@@ -598,9 +599,9 @@ struct OverlayBuilder {
         if let decided, let judgement {
             let (color, strength): (CGColor, Double)
             switch judgement {
-            case .perfect: (color, strength) = (OverlayPalette.gold, 0.95)
-            case .good: (color, strength) = (OverlayPalette.lime, 0.7)
-            case .miss: (color, strength) = (OverlayPalette.clear, 0)
+            case .perfect: (color, strength) = (OverlayPalette.neonPink, 1.0)
+            case .good: (color, strength) = (OverlayPalette.neonGreen, 0.85)
+            case .miss: (color, strength) = (OverlayPalette.neonRed, 0.75)
             }
             glow.append((decided - 0.001, 0.5))
             glow.append((decided, strength))
@@ -616,7 +617,6 @@ struct OverlayBuilder {
                  forKey: "pop")
 
         if judgement == .perfect {
-            root.addSublayer(shimmer(text: text, bounds: bounds, from: decided))
             for star in sparkles(seed: word.id, bounds: bounds, at: decided) { root.addSublayer(star) }
         }
         return root
@@ -630,40 +630,10 @@ struct OverlayBuilder {
         return mask
     }
 
-    /// Gold, white and pink bands sliding through a PERFECT word, looping from the verdict on.
-    private func shimmer(text: NSAttributedString, bounds: CGRect, from decided: TimeInterval) -> CALayer {
-        let holder = CALayer()
-        holder.frame = bounds
-        holder.mask = textMask(text, frame: bounds)
-        holder.opacity = 0
-        holder.add(OverlayAnim.keyframes("opacity", [(decided, 0.0), (decided + 0.06, 1.0)]), forKey: "show")
-
-        // Two copies of the pattern side by side; sliding one pattern width loops seamlessly.
-        let w = max(bounds.width, 1)
-        let band = CAGradientLayer()
-        let g = OverlayPalette.gold, white = OverlayPalette.white, pink = OverlayPalette.pink
-        band.colors = [g, white, g, pink, g, white, g, pink, g]
-        band.startPoint = CGPoint(x: 0, y: 0.35)
-        band.endPoint = CGPoint(x: 1, y: 0.65)
-        band.anchorPoint = .zero
-        band.bounds = CGRect(x: 0, y: 0, width: 2 * w, height: bounds.height)
-        band.position = CGPoint(x: -w, y: 0)
-        let slide = CABasicAnimation(keyPath: "position.x")
-        slide.fromValue = -w
-        slide.toValue = 0
-        slide.duration = 1.1
-        slide.repeatCount = .greatestFiniteMagnitude
-        slide.beginTime = AVCoreAnimationBeginTimeAtZero + max(decided, 0.001)
-        slide.isRemovedOnCompletion = false
-        band.add(slide, forKey: "slide")
-        holder.addSublayer(band)
-        return holder
-    }
-
     /// Sparkle burst around a PERFECT word, then three stars that keep twinkling while the line shows.
     private func sparkles(seed: Int, bounds: CGRect, at decided: TimeInterval) -> [CALayer] {
         var rng = SeededRandom(seed: UInt64(truncatingIfNeeded: seed &* 7919 &+ 17))
-        let colors = [OverlayPalette.white, OverlayPalette.gold, OverlayPalette.pink]
+        let colors = [OverlayPalette.white, OverlayPalette.neonPink]
         var stars: [CALayer] = []
         for i in 0..<7 {
             let p = CGPoint(x: bounds.width * (-0.05 + 1.1 * CGFloat(rng.next())),

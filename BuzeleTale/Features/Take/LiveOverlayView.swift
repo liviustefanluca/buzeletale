@@ -505,8 +505,8 @@ struct KaraokeView: View {
 
 /// One lyric word.
 /// While it is sung, only the letter OUTLINES sweep in (cyan), so the fill stays free for the verdict.
-/// The verdict colors the fill at once with a pop: PERFECT gets a moving gold shimmer and a sparkle burst,
-/// BUN a lime fill, RATAT a dimmed orange.
+/// The verdict colors the whole word at once with a pop, in neon: PERFECT pink with stars around it,
+/// BUN green, RATAT red.
 struct KaraokeWord: View {
     let word: LyricWord
     let t: TimeInterval
@@ -516,7 +516,10 @@ struct KaraokeWord: View {
 
     static let fontSize: CGFloat = 36
     static let outlineWidth: CGFloat = 1.8
-    static let gold = Color(hex: "#FFD447")
+    /// Neon verdict colors (the video export uses the same values in OverlayPalette).
+    static let neonPink = Color(hex: "#FF3EC8")
+    static let neonGreen = Color(hex: "#39FF14")
+    static let neonRed = Color(hex: "#FF2240")
 
     var body: some View {
         let progress = sweepProgress
@@ -545,7 +548,9 @@ struct KaraokeWord: View {
                         .allowsHitTesting(false)
                 }
             }
-            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 10)
+            // Neon: a tight glow plus a wide one in the same color.
+            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 4)
+            .shadow(color: glowColor.opacity(glowOpacity(progress: progress, age: age)), radius: 12)
             .scaleEffect((active ? 1.08 : 1) * pop, anchor: .bottom)
             .animation(.spring(response: 0.2, dampingFraction: 0.6), value: active)
             .onChange(of: judgement) { old, new in
@@ -577,42 +582,34 @@ struct KaraokeWord: View {
         switch judgement {
         case nil:
             return AnyShapeStyle(Color.white.opacity(0.92))
-        case .perfect:
-            // Gold shimmer sweeping across the word, through white and brand pink.
-            let phase = CGFloat((t * 0.9).truncatingRemainder(dividingBy: 1))
-            return AnyShapeStyle(LinearGradient(
-                colors: [Self.gold, .white, Self.gold, Theme.pink, Self.gold],
-                startPoint: UnitPoint(x: -1 + 2 * phase, y: 0.2),
-                endPoint: UnitPoint(x: 1 + 2 * phase, y: 0.8)))
-        case .good:
-            return AnyShapeStyle(Theme.lime)
-        case .miss:
-            return AnyShapeStyle(Theme.miss.opacity(0.8))
+        case .perfect: return AnyShapeStyle(Self.neonPink)
+        case .good: return AnyShapeStyle(Self.neonGreen)
+        case .miss: return AnyShapeStyle(Self.neonRed)
         }
     }
 
     private var outlineColor: Color {
         switch judgement {
+        // A pale core edge, like the bright tube of a neon sign.
         case nil: return Theme.cyan
-        case .perfect: return Theme.pink
-        case .good: return Color(hex: "#2E5A00")
-        case .miss: return .black
+        case .perfect: return Color(hex: "#FFC2EF")
+        case .good: return Color(hex: "#CCFFC0")
+        case .miss: return Color(hex: "#FFC0C8")
         }
     }
 
     private var glowColor: Color {
         switch judgement {
         case nil: return Theme.cyan
-        case .perfect: return Self.gold
-        case .good: return Theme.lime
-        case .miss: return .clear
+        case .perfect: return Self.neonPink
+        case .good: return Self.neonGreen
+        case .miss: return Self.neonRed
         }
     }
 
     private var outlineOpacity: Double {
         guard judgement != nil else { return 1 }
-        // Verdict outlines settle to a thin edge that keeps the colored word readable.
-        return judgement == .miss ? 0.35 : 0.9
+        return 0.55
     }
 
     private func glowOpacity(progress: CGFloat, age: TimeInterval?) -> Double {
@@ -620,9 +617,9 @@ struct KaraokeWord: View {
         case nil: return progress > 0 ? 0.45 : 0
         case .perfect:
             let flash = age.map { max(0, 1 - $0 / 0.6) } ?? 0
-            return 0.7 + 0.3 * flash
-        case .good: return 0.55
-        case .miss: return 0
+            return 0.8 + 0.2 * flash
+        case .good: return 0.7
+        case .miss: return 0.6
         }
     }
 
@@ -647,7 +644,7 @@ struct PerfectSparkles: View {
             for i in 0..<7 {
                 let fx = CGFloat(rng.next()), fy = CGFloat(rng.next())
                 let p = CGPoint(x: size.width * (-0.05 + 1.1 * fx), y: size.height * (-0.1 + 1.2 * fy))
-                let color: Color = i % 3 == 0 ? .white : (i % 3 == 1 ? KaraokeWord.gold : Theme.pink)
+                let color: Color = i % 2 == 0 ? .white : KaraokeWord.neonPink
                 if age < burst {
                     // Burst: stars fly a little outward from the word's center, grow, then fade.
                     let k = age / burst
