@@ -80,6 +80,8 @@ struct FaceSample: Codable, Hashable {
     var yaw: Float
     var pitch: Float
     var roll: Float
+    /// ARKit tongueOut, 0...1. Optional so takes and references saved before it still decode.
+    var tongueOut: Float? = nil
 
     static let empty = FaceSample(t: 0, tracked: false, jawOpen: 0, mouthClose: 0, mouthFunnel: 0,
                                   mouthPucker: 0, mouthSmile: 0, mouthPress: 0, mouthRoll: 0,

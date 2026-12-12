@@ -148,7 +148,8 @@ final class ARFaceTracker: NSObject, FaceTracking, ARSessionDelegate {
             mouthRoll: (v(.mouthRollLower) + v(.mouthRollUpper)) * 0.5,
             yaw: yaw,
             pitch: pitch,
-            roll: roll
+            roll: roll,
+            tongueOut: v(.tongueOut)
         )
     }
 }
