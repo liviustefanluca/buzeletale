@@ -103,8 +103,8 @@
   .toggle.on { color: var(--cyan); border-color: rgba(61,224,255,.4); box-shadow: 0 0 14px rgba(61,224,255,.15); }
   .inspector { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 9px 16px; min-height: 58px; }
   .inspector .wt { font-size: 22px; font-weight: 900; min-width: 110px; }
-  .inspector .kv { color: var(--dim); font-size: 10px; font-weight: 900; letter-spacing: 1.2px; }
-  .inspector .kv b { display: block; color: var(--text); font: 700 14px var(--mono); letter-spacing: 0; }
+  .kv { color: var(--dim); font-size: 10px; font-weight: 900; letter-spacing: 1.2px; }
+  .kv b { display: block; color: var(--text); font: 700 14px var(--mono); letter-spacing: 0; }
   .conf { width: 90px; height: 6px; border-radius: 3px; background: var(--line2); overflow: hidden; margin-top: 6px; }
   .conf i { display: block; height: 100%; }
   #letters { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -119,6 +119,29 @@
   .shape b { font: 800 11px var(--mono); }
   .shape select { background: var(--panel2); color: var(--dim); border: 1px solid var(--line2); border-radius: 6px; font: 700 10px var(--round); padding: 1px 2px; }
   .arrow { color: var(--faint); font-weight: 900; padding-bottom: 26px; }
+  .iconbtn { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel); color: var(--text); font-size: 18px; font-weight: 900; }
+  .iconbtn:disabled, .btn:disabled, .shapebtn:disabled { opacity: .3; cursor: default; }
+  .zoom { display: inline-flex; align-items: center; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 3px; }
+  .zoom button { border: 0; background: transparent; color: var(--text); min-width: 32px; height: 32px; border-radius: 8px; font-size: 18px; font-weight: 900; }
+  .zoom button:hover { background: var(--panel2); }
+  .zoom .fit { font-size: 12px; color: var(--dim); padding: 0 10px; }
+  .zoom span { font: 700 12px var(--mono); color: var(--text); min-width: 104px; text-align: center; }
+  .editor { margin: 0 22px 22px; }
+  .ed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 38px 18px 12px; }
+  .ed-word { font-size: 30px; font-weight: 900; min-width: 90px; }
+  .btn { border: 1px solid var(--line2); background: var(--panel2); color: var(--text); border-radius: 10px; padding: 8px 12px; font-weight: 800; }
+  .btn.nav { width: 36px; padding: 6px 0; font-size: 18px; }
+  .btn.loop.on { background: var(--cyan); color: #000; border-color: var(--cyan); box-shadow: 0 0 18px rgba(61,224,255,.45); }
+  #wcanvas { width: 100%; height: 236px; display: block; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #07070a; }
+  .ed-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 18px 16px; }
+  #phLetter { width: 52px; font: 800 20px var(--mono); text-align: center; background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 9px; padding: 5px; }
+  #phInfo { font: 700 12px var(--mono); color: var(--dim); min-width: 150px; }
+  #shapeBtns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .shapebtn { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 8px 4px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.02); color: var(--dim); font-size: 10.5px; font-weight: 800; min-width: 64px; }
+  .shapebtn canvas { width: 44px; height: 26px; display: block; }
+  .shapebtn.on { color: var(--text); border-color: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); }
+  .shapebtn em { font-style: normal; font-size: 9px; color: var(--c); }
+  .ed-hint { color: var(--faint); font-size: 11px; font-weight: 700; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 9; font-size: 15px; color: var(--dim); }
 </style>
 </head>
@@ -146,7 +169,11 @@
     <div class="stat"><div class="v" id="sLetters">0</div><div class="l">LITERE</div></div>
     <div class="stat"><div class="v">20<small style="font-size:12px">ms</small></div><div class="l">REZOLUȚIE</div></div>
   </div>
-  <div class="save"><span id="status">salvat</span><button class="btn-primary" id="save">Salvează</button></div>
+  <div class="save">
+    <button class="iconbtn" id="undo" title="Anulează (⌘Z)" disabled>↶</button>
+    <button class="iconbtn" id="redo" title="Refă (⇧⌘Z)" disabled>↷</button>
+    <span id="status">salvat</span><button class="btn-primary" id="save" title="⌘S">Salvează</button>
+  </div>
 </header>
 
 <section class="stage">
@@ -189,50 +216,74 @@
     <button id="play" title="Space">▶</button>
     <div class="seg" id="stems"></div>
     <button class="toggle on" id="follow" title="F">Urmărește</button>
-    <button class="toggle" id="loop" title="L">Buclă vers</button>
-  </div>
-  <div class="inspector" id="inspector">
-    <div class="wt" id="iText">—</div>
-    <div class="kv">START<b id="iStart">—</b></div>
-    <div class="kv">FINAL<b id="iEnd">—</b></div>
-    <div class="kv">ÎNCREDERE<b id="iConf">—</b><div class="conf"><i id="iConfBar"></i></div></div>
-    <div class="shapes" id="shapes"></div>
+    <div class="zoom" title="Zoom timeline (+ / −, ⌘+scroll)">
+      <button id="zOut">−</button><span id="zoomLvl">100%</span><button id="zIn">+</button>
+      <button class="fit" id="zWord">Cuvânt</button><button class="fit" id="zAll">Tot</button>
+    </div>
   </div>
   <div class="keys">
-    <kbd>Space</kbd> play · click cuvânt/formă = ascultă · trage marginile = start/final<br>
-    <kbd>←</kbd><kbd>→</kbd> ±10 ms · <kbd>⇧</kbd> final · <kbd>⌥</kbd> tot · <kbd>Tab</kbd> următorul · <kbd>T</kbd> tap · <kbd>⌘</kbd>+scroll zoom
+    <kbd>Space</kbd> play · <kbd>L</kbd> buclă cuvânt · <kbd>Tab</kbd> cuvântul următor · <kbd>↑</kbd><kbd>↓</kbd> alege sunetul<br>
+    <kbd>←</kbd><kbd>→</kbd> ±10 ms (<kbd>⇧</kbd> capătul) · <kbd>⌫</kbd> șterge sunetul · <kbd>⌘Z</kbd> undo · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>⌘S</kbd> salvează
   </div>
+</section>
+
+<section class="card editor" id="editor">
+  <div class="label">EDITOR CUVÂNT · MICRO-AJUSTARE</div>
+  <div class="ed-head">
+    <button class="btn nav" id="prevW" title="⇧Tab">‹</button>
+    <div class="ed-word" id="eText">—</div>
+    <button class="btn nav" id="nextW" title="Tab">›</button>
+    <div class="kv">START<b id="eStart">—</b></div>
+    <div class="kv">FINAL<b id="eEnd">—</b></div>
+    <div class="kv">DURATĂ<b id="eDur">—</b></div>
+    <div class="kv">ÎNCREDERE ALINIERE<b id="eConf">—</b><div class="conf"><i id="eConfBar"></i></div></div>
+    <div class="spacer"></div>
+    <button class="btn loop" id="wLoop" title="L">⟳ Redă cuvântul în buclă</button>
+    <div class="seg" id="rate"><button data-r="1" class="on">1×</button><button data-r="0.5">0.5×</button></div>
+    <button class="btn" id="wReset" title="Revine la alinierea încărcată">Resetează cuvântul</button>
+  </div>
+  <canvas id="wcanvas"></canvas>
+  <div class="ed-tools">
+    <div class="kv">SUNET<b id="phInfo">—</b></div>
+    <input id="phLetter" maxlength="3" title="Litera sunetului">
+    <div id="shapeBtns"></div>
+    <div class="spacer"></div>
+    <button class="btn" id="phAdd">+ Adaugă sunet</button>
+    <button class="btn" id="phDel">− Șterge sunet</button>
+  </div>
+  <div class="ed-tools ed-hint" style="padding-top:0">Trage liniile albe = întinde sunetele · trage START/FINAL = capetele cuvântului (cu ⇧ întinde toate sunetele) · click pe sunet = ascultă · click pe undă = redă de acolo</div>
 </section>
 
 <script>
 const $ = id => document.getElementById(id);
 const VIS = {
-  closed:  { name: "BUZE ÎNCHISE",   ex: "m b p", color: "#FF2D6F", w: .92, h: 0,   r: 0, teeth: 0 },
-  round:   { name: "BUZE ROTUNJITE", ex: "o u",   color: "#3DE0FF", w: .52, h: .50, r: 1, teeth: 0 },
-  open:    { name: "GURA DESCHISĂ",  ex: "a",     color: "#C6FF3D", w: .92, h: .82, r: 0, teeth: 1 },
-  spread:  { name: "BUZE ÎNTINSE",   ex: "i î â", color: "#FFB547", w: 1.14, h: .20, r: 0, teeth: 1 },
-  mid:     { name: "SEMI-DESCHIS",   ex: "e ă",   color: "#A78BFA", w: 1.0, h: .42, r: 0, teeth: 1 },
-  labio:   { name: "DINȚI PE BUZĂ",  ex: "f v",   color: "#FF7AD9", w: .95, h: .08, r: 0, teeth: 1 },
-  other:   { name: "CONSOANĂ",       ex: "s t n l r…", color: "#6b6b78", w: .9, h: .2, r: 0, teeth: 1 },
-  rest:    { name: "PAUZĂ",          ex: "",      color: "#3b3b45", w: .86, h: .03, r: 0, teeth: 0 },
+  closed:  { name: "BUZE ÎNCHISE",   ex: "m b p", color: "#FF2D6F", w: .92, h: 0,   r: 0, teeth: 0 , short: "închise" },
+  round:   { name: "BUZE ROTUNJITE", ex: "o u",   color: "#3DE0FF", w: .52, h: .50, r: 1, teeth: 0 , short: "rotunde" },
+  open:    { name: "GURA DESCHISĂ",  ex: "a",     color: "#C6FF3D", w: .92, h: .82, r: 0, teeth: 1 , short: "deschisă" },
+  spread:  { name: "BUZE ÎNTINSE",   ex: "i î â", color: "#FFB547", w: 1.14, h: .20, r: 0, teeth: 1 , short: "întinse" },
+  mid:     { name: "SEMI-DESCHIS",   ex: "e ă",   color: "#A78BFA", w: 1.0, h: .42, r: 0, teeth: 1 , short: "semi" },
+  labio:   { name: "DINȚI PE BUZĂ",  ex: "f v",   color: "#FF7AD9", w: .95, h: .08, r: 0, teeth: 1 , short: "dinți-buză" },
+  other:   { name: "CONSOANĂ",       ex: "s t n l r…", color: "#6b6b78", w: .9, h: .2, r: 0, teeth: 1 , short: "nejudecat" },
+  rest:    { name: "PAUZĂ",          ex: "",      color: "#3b3b45", w: .86, h: .03, r: 0, teeth: 0 , short: "pauză" },
 };
 const classOf = ch => ({ m:"closed", b:"closed", p:"closed", o:"round", u:"round", a:"open", i:"spread", "î":"spread", "â":"spread",
                          e:"mid", "ă":"mid", f:"labio", v:"labio" })[ch] || "other";
 
 let D, words = [], winStart = 0, winEnd = 0, buffers = {}, peaks = {}, stem = "mix";
 let view = { t0: 0, pps: 160 }, playing = null, playhead = 0, selected = -1, drag = null, dirty = false;
-let follow = true, loopLine = false;
+let follow = true, wordLoop = false, rate = 1, loopTimer = null, selPhone = -1, orig = [];
+const undoStack = [], redoStack = [];
 const ac = new AudioContext();
 const canvas = $("canvas"), ctx = canvas.getContext("2d"), mini = $("mini"), mctx = mini.getContext("2d");
 const lips = $("lips"), lctx = lips.getContext("2d");
 const T = { ruler: 22, wTop: 26, wH: 70, spTop: 100, spH: 90, wordTop: 196, wordH: 32, shTop: 234, shH: 58, H: 300 };
-let selSeg = null;   // {wi, a, b} selected shape segment (phone index range a..b in word wi)
 
 // ---------- load ----------
 async function load() {
   D = await (await fetch("/data")).json();
   words = D.words; winStart = D.windowStart; winEnd = D.windowEnd;
   words.forEach(w => (w.phones || []).forEach((p, i, a) => { p.end = i + 1 < a.length ? Math.max(p.start + .02, a[i + 1].start) : Math.max(p.start + .04, w.end); }));
+  orig = JSON.parse(JSON.stringify(words));
   $("title").textContent = D.title; $("artist").textContent = D.artist;
   if (D.takeStart != null) $("section").textContent = `TAKE ${fmt(D.takeStart, 0)} → ${fmt(D.takeEnd, 0)}`;
   $("sWords").textContent = words.length;
@@ -247,6 +298,7 @@ async function load() {
   $("stems").onclick = e => { const k = e.target.dataset.k; if (k) setStem(k); };
   $("legend").innerHTML = ["closed", "round", "open", "spread", "mid", "labio"].map(k => `<span class="chip"><i style="background:${VIS[k].color}"></i>${VIS[k].ex}</span>`).join("");
   resize();
+  selectWord(0);
   playhead = Math.max(0, words[0].start - winStart - 1.2);
   view.t0 = words[0].start - 2.2;
   $("loading").remove();
@@ -270,12 +322,14 @@ function fft(re, im) {
       for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
         re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } } }
 }
-function computeSpectrogram(buf) {
-  const d = buf.getChannelData(0), sr = buf.sampleRate, N = 1024, hop = Math.round(sr / 200), bins = Math.floor(4000 / (sr / N));
-  const frames = Math.floor((d.length - N) / hop), win = new Float32Array(N).map((_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N));
+/** Spectrogram of buffer seconds [from, to] at `fps` columns per second; column f is centred on from + f / fps. */
+function computeSpectrogram(buf, from = 0, to = null, fps = 200, N = 1024) {
+  const d = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.max(1, Math.round(sr / fps)), bins = Math.floor(4000 / (sr / N));
+  const s0 = Math.round(from * sr) - N / 2;
+  const frames = Math.max(1, Math.floor(((to ?? d.length / sr) - from) * fps)), win = new Float32Array(N).map((_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N));
   const mags = new Float32Array(frames * bins), re = new Float32Array(N), im = new Float32Array(N);
   for (let f = 0; f < frames; f++) {
-    for (let i = 0; i < N; i++) { re[i] = d[f * hop + i] * win[i]; im[i] = 0; }
+    for (let i = 0; i < N; i++) { re[i] = (d[s0 + f * hop + i] || 0) * win[i]; im[i] = 0; }
     fft(re, im);
     for (let b = 0; b < bins; b++) mags[f * bins + b] = 10 * Math.log10(re[b] * re[b] + im[b] * im[b] + 1e-10);
   }
@@ -329,7 +383,7 @@ function drawMouthShape(c, cx, cy, base, m, glow, blur = 22) {
 
 function resize() {
   const dpr = devicePixelRatio || 1;
-  for (const [c, h] of [[canvas, T.H], [mini, 44], [lips, 180]]) {
+  for (const [c, h] of [[canvas, T.H], [mini, 44], [lips, 180], [$("wcanvas"), 236]]) {
     const w = c.getBoundingClientRect().width; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
     c.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -347,20 +401,23 @@ const songNow = () => (playing ? playing.offset + (ac.currentTime - playing.t0) 
 // ---------- audio ----------
 function play(fromSong, untilSong) {
   stopAudio();
-  const src = ac.createBufferSource(); src.buffer = buffers[stem]; src.connect(ac.destination);
+  const src = ac.createBufferSource(); src.buffer = buffers[stem]; src.playbackRate.value = rate; src.connect(ac.destination);
   const from = Math.max(0, fromSong - winStart), t0 = ac.currentTime + .03;
-  src.start(t0, from, untilSong ? Math.max(.05, untilSong - fromSong) : undefined);
-  playing = { src, t0, offset: from, rate: 1, until: untilSong };
+  src.start(t0, from);
+  if (untilSong) src.stop(t0 + Math.max(.05, untilSong - fromSong) / rate);
+  playing = { src, t0, offset: from, rate, until: untilSong };
   src.onended = () => { if (playing && playing.src === src) { playhead = songNow() - winStart; playing = null; $("play").textContent = "▶";
-    if (loopLine && selected >= 0) playLine(); } };
+    if (wordLoop && selected >= 0) loopTimer = setTimeout(() => { if (wordLoop && !playing) playWord(); }, 160); } };
   $("play").textContent = "❚❚";
 }
-function stopAudio() { if (playing) { playhead = songNow() - winStart; const s = playing.src; playing = null; s.onended = null; s.stop(); } $("play").textContent = "▶"; }
-function toggle() { if (ac.state === "suspended") ac.resume(); playing ? stopAudio() : play(playhead + winStart); }
+function stopAudio() { clearTimeout(loopTimer); if (playing) { playhead = songNow() - winStart; const s = playing.src; playing = null; s.onended = null; s.stop(); } $("play").textContent = "▶"; }
+function toggle() { if (ac.state === "suspended") ac.resume(); if (playing) return stopAudio(); wordLoop && selected >= 0 ? playWord() : play(playhead + winStart); }
 function setStem(k) { stem = k; [...$("stems").children].forEach(b => b.classList.toggle("on", b.dataset.k === k));
-  if (playing) { const t = songNow(), u = playing.until; play(t, u); } render(); }
-function lineOf(i) { const l = words[i].line; return words.filter(w => w.line === l); }
-function playLine() { const ws = lineOf(selected); play(ws[0].start - .35, ws[ws.length - 1].end + .25); }
+  if (playing) { if (wordLoop) playWord(); else play(songNow(), playing.until); } render(); }
+function playWord() { const w = words[selected]; if (w) play(w.start - .12, w.end + .1); }
+function setLoop(on) { wordLoop = on; $("wLoop").classList.toggle("on", on); if (ac.state === "suspended") ac.resume(); if (on) playWord(); }
+function setRate(r) { rate = r; [...$("rate").children].forEach(b => b.classList.toggle("on", +b.dataset.r === r));
+  if (playing) { if (wordLoop) playWord(); else play(songNow(), playing.until); } }
 
 // ---------- target mouth ----------
 let mouth = { ...VIS.rest }, mouthCls = "rest", mouthLetter = "·";
@@ -375,7 +432,8 @@ function targetAt(t) {
 }
 function drawLips(dt) {
   // Lead slightly: the mouth shapes before the sound. When paused on a selected shape, show that shape.
-  const tgt = !playing && selSeg ? { cls: selSeg.cls, ch: selSeg.letters } : targetAt(songNow() + .04);
+  const sp = !playing && selected >= 0 && selPhone >= 0 ? (words[selected].phones || [])[selPhone] : null;
+  const tgt = sp ? { cls: judged(shapeOf(sp)) ? shapeOf(sp) : "other", ch: sp.ch } : targetAt(songNow() + .04);
   const goal = VIS[tgt.cls], k = 1 - Math.exp(-dt * 22);
   for (const key of ["w", "h", "r", "teeth"]) mouth[key] += (goal[key] - mouth[key]) * k;
   if (tgt.cls !== mouthCls || tgt.ch !== mouthLetter) {
@@ -460,7 +518,7 @@ function render() {
     ctx.fillStyle = sel ? "#FF2D6F" : "rgba(198,255,61,.55)"; ctx.fillRect(x0, T.wTop, sel ? 2 : 1, T.shTop + T.shH - T.wTop);
     // judged mouth shapes
     for (const sg of segmentsOf(i)) {
-      const a = xOf(sg.start), b = xOf(sg.end), c = VIS[sg.cls].color, isSel = selSeg && selSeg.wi === i && selSeg.a === sg.a;
+      const a = xOf(sg.start), b = xOf(sg.end), c = VIS[sg.cls].color, isSel = i === selected && selPhone >= sg.a && selPhone <= sg.b;
       const on = tNow >= sg.start && tNow < sg.end, y0 = T.shTop + 3, hh = T.shH - 6, ww = Math.max(3, b - a - 1);
       ctx.fillStyle = c + (isSel ? "55" : on ? "40" : "22"); ctx.beginPath(); ctx.roundRect(a, y0, ww, hh, 6); ctx.fill();
       ctx.strokeStyle = isSel ? "#fff" : c + "aa"; ctx.lineWidth = isSel ? 1.5 : 1; ctx.stroke();
@@ -506,39 +564,205 @@ function karaoke(t) {
   $("nWord").textContent = cur ? cur.text : "—"; $("nStart").textContent = cur ? fmt(cur.start) : "—"; $("nDur").textContent = cur ? Math.round((cur.end - cur.start) * 1000) + " ms" : "—";
   $("clock").innerHTML = fmt(t).replace(/(\.\d+)$/, "<small>$1</small>");
 }
-/** Unjudged letters between shapes; ones switched off by hand are struck through and click to restore. */
-function skippedHTML(ph, from, to) {
-  let h = ""; for (let j = from; j < to; j++) h += ph[j].v === "none" ? `<s data-j="${j}" title="click: judecă din nou" style="cursor:pointer;color:#FF5A36">${ph[j].ch}</s>` : ph[j].ch;
-  return h;
+// ---------- undo / redo ----------
+function pushUndo() { undoStack.push(JSON.stringify(words)); if (undoStack.length > 300) undoStack.shift(); redoStack.length = 0; updUndo(); }
+function restore(from, to) { if (!from.length) return; to.push(JSON.stringify(words)); words = JSON.parse(from.pop()); markDirty(); refreshEditor(); fitEditor(false); }
+const undo = () => restore(undoStack, redoStack), redo = () => restore(redoStack, undoStack);
+function updUndo() { $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length; }
+
+// ---------- word editor ----------
+const SHAPES = ["closed", "round", "open", "spread", "mid", "labio", "other"];
+const E = { ruler: 20, wTop: 24, wH: 62, spTop: 90, spH: 84, phTop: 180, phH: 52, H: 236 };
+const wc = $("wcanvas"), wctx = wc.getContext("2d");
+let edView = null, edSpec = null, edHover = null, edDrag = null, letterEdit = false;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const edW = () => wc.getBoundingClientRect().width;
+const edX = t => (t - edView.t0) / (edView.t1 - edView.t0) * edW();
+const edT = x => edView.t0 + x / edW() * (edView.t1 - edView.t0);
+
+function selectWord(i) {
+  if (i < 0 || i >= words.length) return;
+  const changed = i !== selected; selected = i; if (changed) selPhone = -1;
+  fitEditor(changed); refreshEditor();
+  if (changed && wordLoop) playWord();
 }
-function inspector() {
-  const w = words[selected];
-  if (!w) return;
-  $("iText").textContent = w.text; $("iStart").textContent = fmt(w.start); $("iEnd").textContent = fmt(w.end);
+function stepWord(k) {
+  selectWord(clamp(selected + k, 0, words.length - 1));
+  const w = words[selected]; if (xOf(w.start) < 40 || xOf(w.end) > W() - 40) view.t0 = w.start - W() * .3 / view.pps;
+}
+/** Frame the selected word (with some context) and build its high-resolution spectrogram. */
+function fitEditor(force) {
+  const w = words[selected]; if (!w) return;
+  if (!force && edView && w.start >= edView.t0 + .02 && w.end <= edView.t1 - .02) return;
+  const pad = Math.max(.15, (w.end - w.start) * .35);
+  edView = { t0: w.start - pad, t1: w.end + pad };
+  if (buffers.vocals) edSpec = computeSpectrogram(buffers.vocals, edView.t0 - winStart, edView.t1 - winStart, 1000, 512);
+}
+function refreshHeader() {
+  updUndo();
+  const w = words[selected]; if (!w) return;
+  $("eText").textContent = w.text; $("eStart").textContent = fmt(w.start); $("eEnd").textContent = fmt(w.end);
+  $("eDur").textContent = Math.round((w.end - w.start) * 1000) + " ms";
   const c = w.score ?? 1, cc = c >= .6 ? "#C6FF3D" : c >= .35 ? "#FFB547" : "#FF5A36";
-  $("iConf").textContent = Math.round(c * 100) + "%"; $("iConfBar").style.cssText = `width:${c * 100}%;background:${cc}`;
-  const segs = segmentsOf(selected), opts = ["closed", "round", "open", "spread", "mid", "labio"];
-  const ph = w.phones || [];
-  // One tile per judged letter group, plus the unjudged letters shown small, in word order.
-  let html = "", lastEnd = -1;
-  segs.forEach((sg, k) => {
-    const skipped = skippedHTML(ph, lastEnd + 1, sg.a);
-    if (k > 0 || skipped) html += `<span class="arrow">${skipped ? skipped : "→"}</span>`;
-    const on = selSeg && selSeg.wi === selected && selSeg.a === sg.a;
-    html += `<div class="shape${on ? " on" : ""}" data-a="${sg.a}"><canvas data-cls="${sg.cls}"></canvas><b style="color:${VIS[sg.cls].color}">${sg.letters}</b>
-      <select data-a="${sg.a}" data-b="${sg.b}">${opts.map(o => `<option value="${o}"${o === sg.cls ? " selected" : ""}>${VIS[o].name.toLowerCase()}</option>`).join("")}<option value="none">nejudecat</option></select></div>`;
-    lastEnd = sg.b;
-  });
-  const tail = skippedHTML(ph, lastEnd + 1, ph.length); if (tail) html += `<span class="arrow">${tail}</span>`;
-  if (!segs.length) html = `<span class="arrow">nicio formă judecată</span>`;
-  $("shapes").innerHTML = html;
-  for (const cv of $("shapes").querySelectorAll("canvas")) {
-    const dpr = devicePixelRatio || 1; cv.width = 46 * dpr; cv.height = 30 * dpr; const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const v = VIS[cv.dataset.cls]; drawMouthShape(c, 23, 15, 34, v, v.color, 6);
+  $("eConf").textContent = Math.round(c * 100) + "%"; $("eConfBar").style.cssText = `width:${c * 100}%;background:${cc}`;
+  const p = (w.phones || [])[selPhone];
+  $("phInfo").textContent = p ? `${fmt(p.start)} · ${Math.round((phoneEnd(w, selPhone) - p.start) * 1000)} ms` : "click pe un sunet";
+}
+function refreshControls() {
+  const w = words[selected], ph = w ? (w.phones || []) : [];
+  if (selPhone >= ph.length) selPhone = ph.length - 1;
+  const p = ph[selPhone], inp = $("phLetter");
+  inp.disabled = !p; if (document.activeElement !== inp) inp.value = p ? p.ch : "";
+  $("phDel").disabled = !p; $("phAdd").disabled = !w; $("wReset").disabled = !w;
+  const cur = p ? (judged(shapeOf(p)) ? shapeOf(p) : "other") : null, auto = p ? classOf(p.ch) : null;
+  $("shapeBtns").innerHTML = SHAPES.map(k => `<button class="shapebtn${k === cur ? " on" : ""}" data-k="${k}" title="${VIS[k].name}"${p ? "" : " disabled"} style="--c:${VIS[k].color}">
+    <canvas data-k="${k}"></canvas><span>${VIS[k].short}</span>${k === auto ? "<em>după literă</em>" : ""}</button>`).join("");
+  const dpr = devicePixelRatio || 1;
+  for (const cv of $("shapeBtns").querySelectorAll("canvas")) {
+    cv.width = 44 * dpr; cv.height = 26 * dpr; const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const v = VIS[cv.dataset.k]; drawMouthShape(c, 22, 13, 30, v, v.color, 5);
   }
 }
+function refreshEditor() { refreshHeader(); refreshControls(); }
 
-// ---------- frame loop ----------
+function edHandles(w) {
+  return [...(w.phones || []).map((p, j) => ({ type: "ph", j, t: p.start })), { type: "ws", t: w.start }, { type: "we", t: w.end }];
+}
+function edHit(x, y) {
+  const w = words[selected]; if (!w || !edView || y < E.wTop) return null;
+  let best = null, bd = 7;
+  for (const h of edHandles(w)) { const d = Math.abs(edX(h.t) - x); if (d < bd) { bd = d; best = h; } }
+  if (best) return best;
+  const t = edT(x), ph = w.phones || [];
+  if (y >= E.phTop) { const j = ph.findIndex((p, j) => t >= p.start && t < phoneEnd(w, j)); return j >= 0 ? { type: "sel", j } : null; }
+  return { type: "seek", t };
+}
+const sameHandle = (a, b) => a && b && a.type === b.type && a.j === b.j;
+/** Apply an editor drag of `dt` seconds to the selected word, always starting from the snapshot taken at mousedown. */
+function applyEdDrag(dt, shift) {
+  const w = words[selected], S = edDrag.S, h = edDrag.h, P = S.phones || [], n = P.length;
+  w.start = S.start; w.end = S.end; w.phones = P.map(p => ({ ...p }));
+  const ph = w.phones;
+  if (h.type === "ph") {
+    const j = h.j, lo = j > 0 ? P[j - 1].start + .015 : -1e9, hi = (j + 1 < n ? P[j + 1].start : S.end) - .015;
+    ph[j].start = clamp(P[j].start + dt, lo, hi);
+    if (j === 0) w.start = Math.min(S.start, ph[0].start);
+  } else if (shift) {          // stretch every sound with the word
+    const ns = h.type === "ws" ? Math.min(S.start + dt, S.end - .05) : S.start, ne = h.type === "we" ? Math.max(S.end + dt, S.start + .05) : S.end;
+    const k = (ne - ns) / Math.max(.001, S.end - S.start);
+    w.start = ns; w.end = ne; ph.forEach((p, j) => p.start = ns + (P[j].start - S.start) * k);
+  } else if (h.type === "ws") {
+    w.start = Math.min(S.start + dt, n ? P[0].start : S.end - .05);
+  } else {
+    w.end = Math.max(S.end + dt, n ? P[n - 1].start + .015 : S.start + .05);
+  }
+}
+function addPhone() {
+  const w = words[selected]; if (!w) return;
+  pushUndo(); w.phones = w.phones || [];
+  const ph = w.phones;
+  if (!ph.length) { ph.push({ ch: "·", start: w.start, end: w.end, v: "open" }); selPhone = 0; }
+  else {
+    const j = selPhone >= 0 ? selPhone : ph.length - 1, a = ph[j].start, b = phoneEnd(w, j);
+    ph.splice(j + 1, 0, { ch: "·", start: a + (b - a) / 2, end: b, v: "open" }); selPhone = j + 1;
+  }
+  markDirty(); refreshEditor(); $("phLetter").focus(); $("phLetter").select();
+}
+function delPhone() {
+  const w = words[selected], ph = w && w.phones; if (!ph || !ph[selPhone]) return;
+  pushUndo();
+  const j = selPhone; if (j === 0 && ph.length > 1) ph[1].start = ph[0].start;
+  ph.splice(j, 1); selPhone = Math.min(j, ph.length - 1);
+  markDirty(); refreshEditor();
+}
+function resetWord() {
+  if (!words[selected]) return;
+  pushUndo(); words[selected] = JSON.parse(JSON.stringify(orig[selected])); selPhone = -1;
+  markDirty(); refreshEditor(); fitEditor(true);
+}
+function drawEditor() {
+  const cw = edW(), c = wctx; c.clearRect(0, 0, cw, E.H);
+  const w = words[selected];
+  if (!w || !edView) { c.fillStyle = "#5a5a66"; c.font = "700 14px ui-rounded, system-ui"; c.fillText("Alege un cuvânt din timeline sau din karaoke.", 18, E.H / 2); return; }
+  const tNow = songNow(), x0 = edX(w.start), x1 = edX(w.end);
+  c.fillStyle = "rgba(255,45,111,.07)"; c.fillRect(x0, E.wTop, x1 - x0, E.H - E.wTop);
+  // ruler, 10 ms ticks
+  c.fillStyle = "#0b0b0f"; c.fillRect(0, 0, cw, E.ruler);
+  c.font = "700 10px ui-monospace, Menlo, monospace";
+  const step = cw / (edView.t1 - edView.t0) * .01 >= 4 ? .01 : .05;
+  for (let k = Math.ceil(edView.t0 / step); k * step < edView.t1; k++) {
+    const t = k * step, ms = Math.round(t * 1000), x = edX(t), major = ms % 100 === 0, half = ms % 50 === 0;
+    c.fillStyle = major ? "#6b6b78" : half ? "#3a3a44" : "#24242c"; c.fillRect(x, major ? 8 : half ? 12 : 15, 1, major ? 12 : half ? 8 : 5);
+    if (major) { c.fillStyle = "#8d8d99"; c.fillText(fmt(t, 1), x + 3, 10); }
+  }
+  if (wordLoop) { const a = edX(w.start - .12), b = edX(w.end + .1); c.fillStyle = "rgba(61,224,255,.55)"; c.fillRect(a, E.ruler - 3, b - a, 3); }
+  // isolated voice, sample-accurate
+  const buf = buffers.vocals;
+  if (buf) {
+    const d = buf.getChannelData(0), sr = buf.sampleRate, g = peaks.vocals.gain, mid = E.wTop + E.wH / 2, spp = (edView.t1 - edView.t0) / cw * sr;
+    c.fillStyle = "#3DE0FF";
+    for (let x = 0; x < cw; x++) {
+      const a = Math.floor((edView.t0 - winStart) * sr + x * spp), b = Math.floor(a + spp);
+      let lo = 0, hi = 0; for (let i = Math.max(0, a); i < b && i < d.length; i++) { const v = d[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      const h1 = hi * g * E.wH / 2, h0 = -lo * g * E.wH / 2; c.fillRect(x, mid - h1, 1, Math.max(1, h1 + h0));
+    }
+  }
+  if (edSpec) {
+    c.imageSmoothingEnabled = true; c.drawImage(edSpec, 0, E.spTop, cw, E.spH);
+    c.fillStyle = "rgba(255,255,255,.4)"; c.font = "700 9px ui-monospace, Menlo, monospace";
+    for (const [hz, lab] of [[1000, "1k"], [2000, "2k"], [3000, "3k"]]) { const y = E.spTop + E.spH * (1 - hz / 4000); c.fillRect(0, y, 4, 1); c.fillText(lab, 6, y + 3); }
+  }
+  // neighbouring words, for context
+  c.font = "800 12px ui-rounded, system-ui";
+  words.forEach((o, i) => {
+    if (i === selected || o.end < edView.t0 || o.start > edView.t1) return;
+    const a = edX(o.start), b = edX(o.end); c.fillStyle = "rgba(255,255,255,.04)"; c.fillRect(a, E.phTop, b - a, E.phH - 4);
+    c.fillStyle = "#4a4a55"; c.fillText(o.text, Math.max(a, 4) + 4, E.phTop + 30);
+  });
+  // sounds
+  const ph = w.phones || [];
+  if (ph.length && ph[0].start > w.start + .002) { c.fillStyle = "rgba(255,255,255,.035)"; c.fillRect(x0, E.phTop, edX(ph[0].start) - x0, E.phH - 4); }
+  ph.forEach((p, j) => {
+    const a = edX(p.start), b = edX(phoneEnd(w, j)), cls = shapeOf(p), jd = judged(cls), col = jd ? VIS[cls].color : "#6b6b78";
+    const sel = j === selPhone, on = tNow >= p.start && tNow < phoneEnd(w, j), y0 = E.phTop, hh = E.phH - 4, ww = Math.max(2, b - a - 1);
+    if (sel) { c.fillStyle = "rgba(255,255,255,.07)"; c.fillRect(a, E.wTop, ww, E.phTop - E.wTop); }
+    c.fillStyle = col + (sel ? "60" : on ? "48" : jd ? "26" : "12"); c.beginPath(); c.roundRect(a + .5, y0, ww, hh, 6); c.fill();
+    c.strokeStyle = sel ? "#fff" : col + "99"; c.lineWidth = sel ? 2 : 1; c.stroke();
+    if (jd && ww > 34) drawMouthShape(c, a + ww / 2, y0 + 15, Math.min(ww * .7, 34), VIS[cls], col, on ? 10 : 0);
+    if (ww > 9) {
+      c.fillStyle = jd ? col : p.v === "none" ? "#FF5A36" : "#8d8d99"; c.font = "800 15px ui-monospace, Menlo, monospace"; c.textAlign = "center";
+      const ty = jd && ww > 34 ? y0 + hh - 6 : y0 + hh / 2 + 5; c.fillText(p.ch, a + ww / 2, ty);
+      if (p.v === "none") c.fillRect(a + ww / 2 - 7, ty - 5, 14, 1.5);
+      c.textAlign = "left";
+    }
+  });
+  // handles
+  for (const h of edHandles(w)) {
+    const x = edX(h.t), hot = sameHandle(h, edHover) || (edDrag && sameHandle(h, edDrag.h));
+    if (h.type === "ph") {
+      c.fillStyle = hot ? "#fff" : "rgba(255,255,255,.5)"; c.fillRect(x - (hot ? 1 : .5), E.wTop, hot ? 2 : 1, E.H - E.wTop);
+      c.beginPath(); c.roundRect(x - 4, E.phTop - 7, 8, 7, 2); c.fill();
+    } else {
+      c.fillStyle = hot ? "#ff7aa3" : "#FF2D6F"; c.fillRect(x - 1, E.wTop, 2, E.H - E.wTop);
+      c.font = "900 9px ui-rounded, system-ui"; c.fillText(h.type === "ws" ? "START" : "FINAL", h.type === "ws" ? x + 4 : x - 34, E.wTop + 10);
+    }
+  }
+  const px = edX(tNow);
+  if (px >= 0 && px <= cw) { c.save(); c.shadowColor = "#fff"; c.shadowBlur = 8; c.fillStyle = "#fff"; c.fillRect(px - 1, 0, 2, E.H); c.restore(); }
+}
+
+// ---------- zoom ----------
+function clampView() { view.t0 = Math.max(winStart - 1, Math.min(winEnd - W() / view.pps + 1, view.t0)); }
+function zoomTo(pps, c) {
+  if (c == null || xOf(c) < 0 || xOf(c) > W()) c = view.t0 + W() / view.pps / 2;
+  const x = xOf(c); view.pps = clamp(pps, 20, 1200); view.t0 = c - x / view.pps; clampView();
+}
+function zoomBy(f) { const w = words[selected]; zoomTo(view.pps * f, playing ? songNow() : w ? (w.start + w.end) / 2 : null); }
+function zoomFit(t0, t1) { view.pps = clamp(W() / (t1 - t0), 20, 1200); view.t0 = t0; clampView(); }
+let zl = "";
+function zoomLabel() { const s = `${Math.round(view.pps / 160 * 100)}% · ${(W() / view.pps).toFixed(1)} s`; if (s !== zl) { zl = s; $("zoomLvl").textContent = s; } }
+
+
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
@@ -546,7 +770,7 @@ function loop(now) {
     const t = songNow();
     if (follow && !drag) { const target = t - W() * .32 / view.pps; view.t0 += (target - view.t0) * Math.min(1, dt * 8); }
   }
-  render(); drawLips(dt);
+  render(); drawLips(dt); drawEditor(); zoomLabel();
   requestAnimationFrame(loop);
 }
 
@@ -575,13 +799,13 @@ function hit(x, y) {
   }
   return null;
 }
-function markDirty() { dirty = true; $("status").textContent = "nesalvat"; $("status").className = "dirty"; inspector(); }
+function markDirty() { dirty = true; $("status").textContent = "nesalvat"; $("status").className = "dirty"; refreshHeader(); }
 canvas.addEventListener("mousemove", e => {
   const h = drag ? drag : hit(e.offsetX, e.offsetY);
   canvas.style.cursor = !h ? "crosshair" : (h.mode === "move" || h.mode === "smove") ? (drag ? "grabbing" : "grab") : "ew-resize";
   if (!drag) return;
-  const w = words[drag.i], dt = (e.offsetX - drag.x) / view.pps; if (Math.abs(e.offsetX - drag.x) > 2) drag.moved = true;
-  if (!drag.moved) return;
+  const w = words[drag.i], dt = (e.offsetX - drag.x) / view.pps;
+  if (!drag.moved) { if (Math.abs(e.offsetX - drag.x) <= 2) return; drag.moved = true; pushUndo(); }
   if (drag.seg) { dragSegment(w, drag, dt); markDirty(); return; }
   if (drag.mode === "start") w.start = Math.min(drag.s + dt, w.end - .05);
   if (drag.mode === "end") w.end = Math.max(drag.e + dt, w.start + .05);
@@ -591,13 +815,17 @@ canvas.addEventListener("mousemove", e => {
 canvas.addEventListener("mousedown", e => {
   if (ac.state === "suspended") ac.resume();
   const h = hit(e.offsetX, e.offsetY);
-  if (h) { selected = h.i; selSeg = h.seg || null; const w = words[h.i]; drag = { ...h, x: e.offsetX, s: w.start, e: w.end, ph: w.phones && w.phones.map(p => ({ ...p })), moved: false }; inspector(); }
+  if (h) {
+    if (h.i !== selected) selectWord(h.i);
+    if (h.seg) { selPhone = h.seg.a; refreshEditor(); }
+    const w = words[h.i]; drag = { ...h, x: e.offsetX, s: w.start, e: w.end, ph: w.phones && w.phones.map(p => ({ ...p })), moved: false };
+  }
   else { const t = tOf(e.offsetX); stopAudio(); playhead = t - winStart; }
 });
 addEventListener("mouseup", () => {
-  if (drag && !drag.moved) { if (drag.seg) play(drag.seg.start - .2, drag.seg.end + .12); else { const w = words[drag.i]; play(w.start - .25, w.end + .15); } }
-  if (drag && drag.seg && drag.moved) selSeg = segmentsOf(drag.i).find(x => x.a === drag.seg.a) || null;
-  drag = null; inspector();
+  if (!drag) return;
+  if (!drag.moved) { if (wordLoop) playWord(); else if (drag.seg) play(drag.seg.start - .2, drag.seg.end + .12); else { const w = words[drag.i]; play(w.start - .25, w.end + .15); } }
+  drag = null; refreshEditor(); fitEditor(false);
 });
 /** Drag a shape segment: its start is phones[a].start, its end is phones[b+1].start (or the word end). */
 function dragSegment(w, d, dt) {
@@ -615,7 +843,7 @@ function dragSegment(w, d, dt) {
 }
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
-  if (e.ctrlKey || e.metaKey) { const t = tOf(e.offsetX); view.pps = Math.max(40, Math.min(900, view.pps * Math.exp(-e.deltaY * .0025))); view.t0 = t - e.offsetX / view.pps; }
+  if (e.ctrlKey || e.metaKey) { const t = tOf(e.offsetX); view.pps = clamp(view.pps * Math.exp(-e.deltaY * .0025), 20, 1200); view.t0 = t - e.offsetX / view.pps; }
   else { view.t0 += (e.deltaX || e.deltaY) / view.pps; }
   view.t0 = Math.max(winStart - 1, Math.min(winEnd - W() / view.pps + 1, view.t0));
 }, { passive: false });
@@ -624,45 +852,97 @@ const miniSeek = e => { const r = mini.getBoundingClientRect(), t = winStart + (
 mini.addEventListener("mousedown", e => { miniDrag = true; miniSeek(e); });
 addEventListener("mousemove", e => { if (miniDrag) miniSeek(e); });
 addEventListener("mouseup", () => miniDrag = false);
-$("shapes").addEventListener("change", e => {
-  const sel = e.target; if (sel.tagName !== "SELECT") return;
-  const w = words[selected];
-  for (let j = +sel.dataset.a; j <= +sel.dataset.b; j++) { const p = w.phones[j]; if (sel.value === classOf(p.ch)) delete p.v; else p.v = sel.value; }
-  selSeg = null; markDirty();
+wc.addEventListener("mousedown", e => {
+  if (ac.state === "suspended") ac.resume();
+  const h = edHit(e.offsetX, e.offsetY), w = words[selected]; if (!h || !w) return;
+  if (h.type === "sel") { selPhone = h.j; refreshEditor(); if (!wordLoop) play(w.phones[h.j].start - .06, phoneEnd(w, h.j) + .06); return; }
+  if (h.type === "seek") { if (!wordLoop) play(h.t, w.end + .12); return; }
+  if (h.type === "ph") selPhone = h.j;
+  edDrag = { h, x: e.clientX, S: JSON.parse(JSON.stringify(w)), moved: false };
+  refreshEditor();
 });
-$("shapes").addEventListener("click", e => {
-  if (e.target.tagName === "S") { delete words[selected].phones[+e.target.dataset.j].v; markDirty(); return; }
-  const tile = e.target.closest(".shape"); if (!tile || e.target.tagName === "SELECT") return;
-  const sg = segmentsOf(selected).find(x => x.a === +tile.dataset.a); if (!sg) return;
-  selSeg = sg; inspector(); play(sg.start - .2, sg.end + .12);
+wc.addEventListener("mousemove", e => {
+  if (edDrag) return;
+  edHover = edHit(e.offsetX, e.offsetY);
+  wc.style.cursor = !edHover ? "default" : edHover.type === "sel" ? "pointer" : edHover.type === "seek" ? "text" : "ew-resize";
 });
-$("line").addEventListener("click", e => { const i = e.target.dataset?.i; if (i != null) { selected = +i; inspector(); const w = words[selected]; play(w.start - .25, w.end + .15); } });
+wc.addEventListener("mouseleave", () => edHover = null);
+addEventListener("mousemove", e => {
+  if (!edDrag) return;
+  const dx = e.clientX - edDrag.x;
+  if (!edDrag.moved) { if (Math.abs(dx) <= 2) return; edDrag.moved = true; pushUndo(); }
+  applyEdDrag(dx / edW() * (edView.t1 - edView.t0), e.shiftKey); markDirty();
+});
+addEventListener("mouseup", () => { if (edDrag) { edDrag = null; refreshEditor(); } });
+$("shapeBtns").addEventListener("click", e => {
+  const b = e.target.closest("button"), w = words[selected], p = w && (w.phones || [])[selPhone]; if (!b || b.disabled || !p) return;
+  pushUndo();
+  const k = b.dataset.k;
+  if (k === "other") { if (classOf(p.ch) === "other") delete p.v; else p.v = "none"; }
+  else if (k === classOf(p.ch)) delete p.v; else p.v = k;
+  markDirty(); refreshEditor();
+});
+$("phLetter").addEventListener("input", e => {
+  const w = words[selected], p = w && (w.phones || [])[selPhone]; if (!p) return;
+  if (!letterEdit) { pushUndo(); letterEdit = true; }
+  p.ch = e.target.value.trim().toLowerCase() || "·"; delete p.v;     // the shape follows the new letter; pick another below if needed
+  markDirty(); refreshControls();
+});
+$("phLetter").addEventListener("blur", () => letterEdit = false);
+$("phAdd").onclick = addPhone; $("phDel").onclick = delPhone; $("wReset").onclick = resetWord;
+$("wLoop").onclick = () => setLoop(!wordLoop);
+$("rate").onclick = e => { const r = e.target.dataset?.r; if (r) setRate(+r); };
+$("prevW").onclick = () => stepWord(-1); $("nextW").onclick = () => stepWord(1);
+$("undo").onclick = undo; $("redo").onclick = redo;
+$("zIn").onclick = () => zoomBy(1.5); $("zOut").onclick = () => zoomBy(1 / 1.5);
+$("zWord").onclick = () => { const w = words[selected]; if (w) zoomFit(w.start - .4, w.end + .4); };
+$("zAll").onclick = () => zoomFit(winStart, winEnd);
+$("line").addEventListener("click", e => { const i = e.target.dataset?.i; if (i != null) { selectWord(+i); if (!wordLoop) { const w = words[selected]; play(w.start - .25, w.end + .15); } } });
 
 addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") { if (e.key === "Enter" || e.key === "Escape") e.target.blur(); return; }
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.code === "KeyZ") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && e.code === "KeyY") { e.preventDefault(); redo(); return; }
+  if (mod && e.code === "KeyS") { e.preventDefault(); $("save").click(); return; }
+  if (mod) return;
   if (e.code === "Space") { e.preventDefault(); toggle(); return; }
   if (e.code === "KeyF") { follow = !follow; $("follow").classList.toggle("on", follow); return; }
-  if (e.code === "KeyL") { loopLine = !loopLine; $("loop").classList.toggle("on", loopLine); if (loopLine && selected >= 0) playLine(); return; }
+  if (e.code === "KeyL") { setLoop(!wordLoop); return; }
+  if (e.code === "Equal" || e.code === "NumpadAdd") { zoomBy(1.5); return; }
+  if (e.code === "Minus" || e.code === "NumpadSubtract") { zoomBy(1 / 1.5); return; }
   if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") { const k = D.stems[+e.key - 1]; if (k) setStem(k); return; }
-  if (e.code === "Tab") { e.preventDefault(); selected = Math.max(0, Math.min(words.length - 1, selected + (e.shiftKey ? -1 : 1))); inspector();
-    const w = words[selected]; if (xOf(w.start) < 40 || xOf(w.end) > W() - 40) view.t0 = w.start - W() * .3 / view.pps; return; }
-  if (e.code === "KeyT" && playing && selected >= 0) {
-    const w = words[selected], ph = w.phones && w.phones.map(p => ({ ...p })), s0 = w.start, e0 = w.end, len = e0 - s0, t = songNow() - .08;
-    w.start = t; w.end = t + len; remap(w, ph, s0, e0); selected = Math.min(words.length - 1, selected + 1); markDirty(); return;
+  if (e.code === "Tab") { e.preventDefault(); stepWord(e.shiftKey ? -1 : 1); return; }
+  if (e.code === "Escape") { selPhone = -1; refreshEditor(); return; }
+  const w = words[selected]; if (!w) return;
+  const ph = w.phones || [];
+  if (e.code === "ArrowUp" || e.code === "ArrowDown") { e.preventDefault(); if (ph.length) { selPhone = clamp(selPhone + (e.code === "ArrowDown" ? 1 : -1), 0, ph.length - 1); refreshEditor(); } return; }
+  if ((e.code === "Delete" || e.code === "Backspace") && ph[selPhone]) { e.preventDefault(); delPhone(); return; }
+  if (e.code === "KeyT" && playing) {
+    pushUndo();
+    const ph0 = ph.map(p => ({ ...p })), s0 = w.start, e0 = w.end, len = e0 - s0, t = songNow() - .08;
+    w.start = t; w.end = t + len; remap(w, ph0, s0, e0); markDirty(); selectWord(Math.min(words.length - 1, selected + 1)); return;
   }
-  if (selected < 0 || !["ArrowLeft", "ArrowRight"].includes(e.code)) return;
-  e.preventDefault();
-  const d = (e.code === "ArrowRight" ? 1 : -1) * .01, w = words[selected], ph = w.phones && w.phones.map(p => ({ ...p })), s0 = w.start, e0 = w.end;
-  if (e.altKey) { w.start += d; w.end += d; } else if (e.shiftKey) w.end = Math.max(w.start + .05, w.end + d); else w.start = Math.min(w.end - .05, w.start + d);
-  remap(w, ph, s0, e0); markDirty();
+  if (e.code !== "ArrowLeft" && e.code !== "ArrowRight") return;
+  e.preventDefault(); pushUndo();
+  const d = (e.code === "ArrowRight" ? 1 : -1) * .01, j = selPhone;
+  if (ph[j]) {                      // nudge the selected sound: its start, or with ⇧ its end
+    if (e.shiftKey) { if (j + 1 < ph.length) ph[j + 1].start = clamp(ph[j + 1].start + d, ph[j].start + .015, phoneEnd(w, j + 1) - .015); else w.end = Math.max(ph[j].start + .015, w.end + d); }
+    else { ph[j].start = clamp(ph[j].start + d, j > 0 ? ph[j - 1].start + .015 : -1e9, phoneEnd(w, j) - .015); if (j === 0) w.start = Math.min(w.start, ph[0].start); }
+  } else {
+    const ph0 = ph.map(p => ({ ...p })), s0 = w.start, e0 = w.end;
+    if (e.altKey) { w.start += d; w.end += d; } else if (e.shiftKey) w.end = Math.max(w.start + .05, w.end + d); else w.start = Math.min(w.end - .05, w.start + d);
+    remap(w, ph0, s0, e0);
+  }
+  markDirty();
 });
 $("play").onclick = toggle;
 $("follow").onclick = () => { follow = !follow; $("follow").classList.toggle("on", follow); };
-$("loop").onclick = () => { loopLine = !loopLine; $("loop").classList.toggle("on", loopLine); if (loopLine && selected >= 0) playLine(); };
 $("save").onclick = async () => {
   const r3 = v => Math.round(v * 1000) / 1000;
   const out = words.map(w => ({ ...w, start: r3(w.start), end: r3(w.end), phones: (w.phones || []).map((p, j) => ({ ch: p.ch, start: r3(p.start), end: r3(phoneEnd(w, j)), ...(p.v ? { v: p.v } : {}) })) }));
   const r = await fetch("/save", { method: "POST", body: JSON.stringify({ words: out }) });
-  if (r.ok) { dirty = false; $("status").textContent = "salvat ✓"; $("status").className = ""; } else $("status").textContent = "eroare";
+  if (r.ok) { dirty = false; orig = JSON.parse(JSON.stringify(words)); $("status").textContent = "salvat ✓"; $("status").className = ""; } else $("status").textContent = "eroare";
 };
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 load();

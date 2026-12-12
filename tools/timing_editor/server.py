@@ -8,7 +8,7 @@ Serves http://127.0.0.1:8765 with the mix, the isolated voice and (optionally) t
 the aligned words and letters, and the song info from SONG_DIR/song-<id>.json.
 "Salvează" writes SONG_DIR/<id>-words.json and SONG_DIR/<id>.lrc (then rebuild the app).
 """
-import argparse, json, os, subprocess, tempfile
+import argparse, json, os, shutil, subprocess, tempfile, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ap = argparse.ArgumentParser()
@@ -24,6 +24,10 @@ words_path = os.path.join(a.song_dir, f"{a.song_id}-words.json")
 lrc_path = os.path.join(a.song_dir, f"{a.song_id}.lrc")
 manifest_path = os.path.join(a.song_dir, f"song-{a.song_id}.json")
 tmp = tempfile.mkdtemp(prefix="bt-studio-")
+# Every save keeps the previous file in tools/out/studio-backups (git-ignored); the first one keeps the aligner's version.
+bak_dir = os.path.join(here, "..", "out", "studio-backups"); os.makedirs(bak_dir, exist_ok=True)
+first = os.path.join(bak_dir, f"{a.song_id}-words-original.json")
+if os.path.exists(words_path) and not os.path.exists(first): shutil.copy(words_path, first)
 
 def excerpt(src, name, src_offset=0.0):
     """Mono 22.05 kHz WAV of song time [start, end]; `src_offset` = song time where `src` begins."""
@@ -76,6 +80,8 @@ class H(BaseHTTPRequestHandler):
         if self.path != "/save": return self.send(404, b"", "text/plain")
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         words = sorted(d["words"], key=lambda w: w["start"])
+        if os.path.exists(words_path):
+            shutil.copy(words_path, os.path.join(bak_dir, f"{a.song_id}-words-{time.strftime('%Y%m%d-%H%M%S')}.json"))
         json.dump({"songId": a.song_id, "words": words}, open(words_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         write_lrc(words)
         self.send(200, b'{"ok":true}', "application/json")
