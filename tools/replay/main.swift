@@ -7,12 +7,13 @@ protocol LoudnessAnalyzing {}
 
 let args = CommandLine.arguments
 struct AW: Decodable { var line: Int; var text: String; var start: Double; var end: Double; var phones: [PhoneSpan]? }
-struct AWFile: Decodable { var words: [AW] }
-let aw = try JSONDecoder().decode(AWFile.self, from: Data(contentsOf: URL(fileURLWithPath: args[1]))).words
+struct AWFile: Decodable { var words: [AW]; var phoneEnds: Bool? }
+let awFile = try JSONDecoder().decode(AWFile.self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
+let aw = awFile.words
 var lines: [LyricLine] = []
 for (i, w) in aw.enumerated() {
     var phones = w.phones ?? []
-    for k in phones.indices { phones[k].end = k + 1 < phones.count ? max(phones[k].start + 0.02, phones[k + 1].start) : max(phones[k].start + 0.04, w.end) }
+    if awFile.phoneEnds != true { for k in phones.indices { phones[k].end = k + 1 < phones.count ? max(phones[k].start + 0.02, phones[k + 1].start) : max(phones[k].start + 0.04, w.end) } }
     let lw = LyricWord(id: i, text: w.text, start: w.start, end: w.end, phones: phones)
     if lines.last?.id == w.line { lines[lines.count - 1].words.append(lw) } else { lines.append(LyricLine(id: w.line, words: [lw])) }
 }

@@ -132,6 +132,9 @@ final class SongLibrary: SongLibraryProviding {
 
     private struct AlignedWords: Decodable {
         struct W: Decodable { var start: TimeInterval; var end: TimeInterval; var phones: [PhoneSpan]? }
+        /// True once BuzeleTale Studio has saved the file: each sound then has its own end (gaps allowed).
+        /// The aligner's own ends are just one frame long, so without the flag a sound lasts until the next one.
+        var phoneEnds: Bool?
         var words: [W]
     }
 
@@ -151,10 +154,11 @@ final class SongLibrary: SongLibraryProviding {
                 var w = w
                 let a = aligned.words[k]; k += 1
                 w.start = a.start; w.end = a.end
-                // A letter lasts until the next one starts; the last one until the word ends.
                 if let ph = a.phones, !ph.isEmpty {
                     w.phones = ph.enumerated().map { i, p in
-                        PhoneSpan(ch: p.ch, start: p.start, end: i + 1 < ph.count ? max(p.start + 0.02, ph[i + 1].start) : max(p.start + 0.04, a.end), v: p.v)
+                        if aligned.phoneEnds == true, p.end > p.start { return p }   // Studio clip: its own start and end
+                        // Aligner output: a letter lasts until the next one starts; the last one until the word ends.
+                        return PhoneSpan(ch: p.ch, start: p.start, end: i + 1 < ph.count ? max(p.start + 0.02, ph[i + 1].start) : max(p.start + 0.04, a.end), v: p.v)
                     }
                 }
                 return w

@@ -82,7 +82,7 @@ class H(BaseHTTPRequestHandler):
         words = sorted(d["words"], key=lambda w: w["start"])
         if os.path.exists(words_path):
             shutil.copy(words_path, os.path.join(bak_dir, f"{a.song_id}-words-{time.strftime('%Y%m%d-%H%M%S')}.json"))
-        json.dump({"songId": a.song_id, "words": words}, open(words_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        json.dump({"songId": a.song_id, "phoneEnds": True, "words": words}, open(words_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         write_lrc(words)
         self.send(200, b'{"ok":true}', "application/json")
 
