@@ -241,14 +241,14 @@
   </div>
   <canvas id="wcanvas"></canvas>
   <div class="ed-tools">
-    <div class="kv">SUNET<b id="phInfo">—</b></div>
+    <div class="kv">SUNET<b id="phInfo">—</b><small id="phWhy" style="display:block;color:var(--cyan);font-weight:700;letter-spacing:0;max-width:260px;margin-top:2px"></small></div>
     <input id="phLetter" maxlength="3" title="Litera sunetului">
     <div id="shapeBtns"></div>
     <div class="spacer"></div>
     <button class="btn" id="phAdd">+ Adaugă sunet</button>
     <button class="btn" id="phDel">− Șterge sunet</button>
   </div>
-  <div class="ed-tools ed-hint" style="padding-top:0">Trage liniile albe = întinde sunetele · trage START/FINAL = capetele cuvântului (cu ⇧ întinde toate sunetele) · trage un sunet = îl muți · click pe sunet = ascultă · click pe undă = redă de acolo</div>
+  <div class="ed-tools ed-hint" style="padding-top:0">Trage liniile albe = întinde sunetele · trage START/FINAL = capetele cuvântului (cu ⇧ întinde toate sunetele) · trage un sunet = îl muți (peste mijlocul vecinului = schimbă ordinea) · click pe sunet = ascultă · click pe undă = redă de acolo</div>
 </section>
 
 <script>
@@ -256,7 +256,8 @@ const $ = id => document.getElementById(id);
 const VIS = {
   closed:  { name: "BUZE ÎNCHISE",   ex: "m",     color: "#FF2D6F", w: .92, h: 0,   r: 0, teeth: 0 , short: "închise" },
   pressed: { name: "BUZE STRÂNSE",   ex: "p b",   color: "#FF6A3D", w: .84, h: 0,   r: 0, teeth: 0, thin: 1, short: "strânse" },
-  round:   { name: "BUZE ROTUNJITE", ex: "o u",   color: "#3DE0FF", w: .52, h: .50, r: 1, teeth: 0 , short: "rotunde" },
+  round:   { name: "BUZE ROTUNJITE", ex: "o",     color: "#3DE0FF", w: .52, h: .50, r: 1, teeth: 0 , short: "rotunde" },
+  tight:   { name: "BUZE ROTUNJITE STRÂNS", ex: "u", color: "#22A6FF", w: .42, h: .3, r: 1, teeth: 0, short: "rotund strâns" },
   open:    { name: "GURA DESCHISĂ",  ex: "a",     color: "#C6FF3D", w: .92, h: .82, r: 0, teeth: 1 , short: "deschisă" },
   spread:  { name: "BUZE ÎNTINSE",   ex: "i î â", color: "#FFB547", w: 1.14, h: .20, r: 0, teeth: 1 , short: "întinse" },
   mid:     { name: "SEMI-DESCHIS",   ex: "e ă",   color: "#A78BFA", w: 1.0, h: .42, r: 0, teeth: 1 , short: "semi" },
@@ -266,7 +267,7 @@ const VIS = {
   other:   { name: "CONSOANĂ",       ex: "t n l r…", color: "#6b6b78", w: .9, h: .2, r: 0, teeth: 1 , short: "nejudecat" },
   rest:    { name: "PAUZĂ",          ex: "",      color: "#3b3b45", w: .86, h: .03, r: 0, teeth: 0 , short: "pauză" },
 };
-const classOf = ch => ({ m:"closed", b:"pressed", p:"pressed", s:"teeth", z:"teeth", "ț":"teeth", "ţ":"teeth", "ș":"protruded", "ş":"protruded", j:"protruded", o:"round", u:"round", a:"open", i:"spread", "î":"spread", "â":"spread",
+const classOf = ch => ({ m:"closed", b:"pressed", p:"pressed", s:"teeth", z:"teeth", "ț":"teeth", "ţ":"teeth", "ș":"protruded", "ş":"protruded", j:"protruded", o:"round", u:"tight", w:"tight", y:"spread", x:"teeth", a:"open", i:"spread", "î":"spread", "â":"spread",
                          e:"mid", "ă":"mid", f:"labio", v:"labio" })[ch] || "other";
 
 let D, words = [], winStart = 0, winEnd = 0, buffers = {}, peaks = {}, stem = "mix";
@@ -296,7 +297,7 @@ async function load() {
   const labels = { mix: "Mix", vocals: "Voce", instrumental: "Instrumental" };
   $("stems").innerHTML = D.stems.map(k => `<button data-k="${k}" class="${k === stem ? "on" : ""}">${labels[k] || k}</button>`).join("");
   $("stems").onclick = e => { const k = e.target.dataset.k; if (k) setStem(k); };
-  $("legend").innerHTML = ["closed", "pressed", "round", "open", "spread", "mid", "labio", "teeth", "protruded"].map(k => `<span class="chip"><i style="background:${VIS[k].color}"></i>${VIS[k].ex}</span>`).join("");
+  $("legend").innerHTML = ["closed", "pressed", "round", "tight", "open", "spread", "mid", "labio", "teeth", "protruded"].map(k => `<span class="chip"><i style="background:${VIS[k].color}"></i>${VIS[k].ex}</span>`).join("");
   resize();
   selectWord(0);
   playhead = Math.max(0, words[0].start - winStart - 1.2);
@@ -347,14 +348,45 @@ function computeSpectrogram(buf, from = 0, to = null, fps = 200, N = 1024) {
 }
 
 // ---------- mouth shapes judged per word ----------
-const shapeOf = p => p.v || classOf(p.ch);              // p.v = manual override ("none" = not judged)
+// Romanian pronunciation rules: mirror of Viseme.autoShapes in BuzeleTale/Scoring/VisemeScoring.swift. Keep them in step.
+const VOWELS = new Set(["a", "e", "i", "o", "u", "ă", "â", "î"]);
+const normL = l => ({ "ţ": "ț", "ş": "ș" })[l.toLowerCase()] || l.toLowerCase();
+const autoMemo = new Map();
+/** Expected shape {cls (null = not judged), wt (1, .5 glide, 0 silent), why} for every letter of a word. */
+function autoShapes(letters) {
+  const key = letters.join("|"); if (autoMemo.has(key)) return autoMemo.get(key);
+  const L = letters.map(normL), n = L.length;
+  const out = L.map(l => ({ cls: classOf(l) === "other" ? null : classOf(l), wt: 1, why: "" }));
+  const silent = new Set(), isV = k => k >= 0 && k < n && VOWELS.has(L[k]);
+  const vowelBefore = k => { for (let i = 0; i < k; i++) if (isV(i) && !silent.has(i)) return true; return false; };
+  for (let j = 0; j + 1 < n; j++) if ((L[j] === "c" || L[j] === "g") && (L[j + 1] === "e" || L[j + 1] === "i")) {
+    out[j] = { cls: "protruded", wt: 1, why: `«${L[j]}${L[j + 1]}» se citește «${L[j] === "c" ? "ci" : "gi"}»: dinți împreună, buze țuguiate` };
+    if (isV(j + 2) && L[j + 2] !== "e" && L[j + 2] !== "i") { silent.add(j + 1); out[j + 1].why = `«${L[j + 1]}» mut: doar înmoaie «${L[j]}» (${L.slice(j, j + 3).join("")})`; }
+    else if (L[j + 1] === "i" && j + 2 === n && vowelBefore(j)) { silent.add(j + 1); out[j + 1].why = `«i» final mut după «${L[j]}» (ca în «voci»)`; }
+  }
+  if (n >= 2 && L[n - 1] === "i" && !isV(n - 2) && !silent.has(n - 1) && vowelBefore(n - 1)) { silent.add(n - 1); out[n - 1].why = "«i» final scurt, aproape nepronunțat (ca în «pomi»)"; }
+  for (let j = 0; j < n;) {
+    if (!isV(j) || silent.has(j)) { j++; continue; }
+    let k = j; while (k + 1 < n && isV(k + 1) && !silent.has(k + 1)) k++;
+    if (k > j) {
+      const onlyIU = L.slice(j, k + 1).every(l => l === "i" || l === "u");
+      for (let g = j; g <= k; g++) if (onlyIU ? g > j : L[g] === "i" || L[g] === "u" || ((L[g] === "e" || L[g] === "o") && g < k && L[g + 1] === "a")) { out[g].wt = .5; out[g].why = `semivocală în «${L.slice(j, k + 1).join("")}»: scurtă, contează pe jumătate`; }
+    }
+    j = k + 1;
+  }
+  for (const k of silent) { out[k].cls = null; out[k].wt = 0; }
+  autoMemo.set(key, out); return out;
+}
+const autoOf = w => autoShapes((w.phones || []).map(p => p.ch));
+/** Shape of sound j: the manual override (p.v, "none" = not judged) wins over the rules. */
+const shapeOf = (w, j) => w.phones[j].v || autoOf(w)[j].cls || "other";
 const judged = cls => cls !== "other" && cls !== "none";
 function phoneEnd(w, j) { return j + 1 < w.phones.length ? w.phones[j + 1].start : w.end; }
 /** Consecutive judged letters with the same shape become one segment: {wi, a, b, cls, start, end, letters}. */
 function segmentsOf(wi) {
   const w = words[wi], ph = w.phones || [], out = [];
   for (let j = 0; j < ph.length; j++) {
-    const cls = shapeOf(ph[j]); if (!judged(cls)) continue;
+    const cls = shapeOf(w, j); if (!judged(cls)) continue;
     const last = out[out.length - 1];
     if (last && last.cls === cls && last.b === j - 1) { last.b = j; last.end = phoneEnd(w, j); last.letters += ph[j].ch; }
     else out.push({ wi, a: j, b: j, cls, start: ph[j].start, end: phoneEnd(w, j), letters: ph[j].ch });
@@ -430,7 +462,7 @@ function targetAt(t) {
   for (const w of words) {
     if (t < w.start - .03 || t > w.end + .03) continue;
     const ph = w.phones || [];
-    for (let j = 0; j < ph.length; j++) if (t >= ph[j].start - .03 && t < phoneEnd(w, j)) { const c = shapeOf(ph[j]); return { cls: judged(c) ? c : "other", ch: ph[j].ch, w }; }
+    for (let j = 0; j < ph.length; j++) if (t >= ph[j].start - .03 && t < phoneEnd(w, j)) { const c = shapeOf(w, j); return { cls: judged(c) ? c : "other", ch: ph[j].ch, w }; }
     return { cls: "other", ch: "", w };
   }
   return { cls: "rest", ch: "·", w: null };
@@ -438,7 +470,8 @@ function targetAt(t) {
 function drawLips(dt) {
   // Lead slightly: the mouth shapes before the sound. When paused on a selected shape, show that shape.
   const sp = !playing && selected >= 0 && selPhone >= 0 ? (words[selected].phones || [])[selPhone] : null;
-  const tgt = sp ? { cls: judged(shapeOf(sp)) ? shapeOf(sp) : "other", ch: sp.ch } : targetAt(songNow() + .04);
+  const spc = sp ? shapeOf(words[selected], selPhone) : null;
+  const tgt = sp ? { cls: judged(spc) ? spc : "other", ch: sp.ch } : targetAt(songNow() + .04);
   const goal = VIS[tgt.cls], k = 1 - Math.exp(-dt * 22);
   for (const key of ["w", "h", "r", "teeth", "thin"]) mouth[key] = (mouth[key] || 0) + ((goal[key] || 0) - (mouth[key] || 0)) * k;
   if (tgt.cls !== mouthCls || tgt.ch !== mouthLetter) {
@@ -574,7 +607,7 @@ const undo = () => restore(undoStack, redoStack), redo = () => restore(redoStack
 function updUndo() { $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length; }
 
 // ---------- word editor ----------
-const SHAPES = ["closed", "pressed", "round", "open", "spread", "mid", "labio", "teeth", "protruded", "other"];
+const SHAPES = ["closed", "pressed", "round", "tight", "open", "spread", "mid", "labio", "teeth", "protruded", "other"];
 const E = { ruler: 20, wTop: 24, wH: 62, spTop: 90, spH: 84, phTop: 180, phH: 52, H: 236 };
 const wc = $("wcanvas"), wctx = wc.getContext("2d");
 let edView = null, edSpec = null, edHover = null, edDrag = null, letterEdit = false;
@@ -608,6 +641,8 @@ function refreshHeader() {
   $("eDur").textContent = Math.round((w.end - w.start) * 1000) + " ms";
   const p = (w.phones || [])[selPhone];
   $("phInfo").textContent = p ? `${fmt(p.start)} · ${Math.round((phoneEnd(w, selPhone) - p.start) * 1000)} ms` : "click pe un sunet";
+  const why = p ? (p.v ? "formă aleasă de mână" : autoOf(w)[selPhone].why || "după literă") : "";
+  $("phWhy").textContent = why;
 }
 function refreshControls() {
   const w = words[selected], ph = w ? (w.phones || []) : [];
@@ -615,9 +650,9 @@ function refreshControls() {
   const p = ph[selPhone], inp = $("phLetter");
   inp.disabled = !p; if (document.activeElement !== inp) inp.value = p ? p.ch : "";
   $("phDel").disabled = !p; $("phAdd").disabled = !w; $("wReset").disabled = !w;
-  const cur = p ? (judged(shapeOf(p)) ? shapeOf(p) : "other") : null, auto = p ? classOf(p.ch) : null;
+  const cs = p ? shapeOf(w, selPhone) : null, cur = p ? (judged(cs) ? cs : "other") : null, auto = p ? autoOf(w)[selPhone].cls || "other" : null;
   $("shapeBtns").innerHTML = SHAPES.map(k => `<button class="shapebtn${k === cur ? " on" : ""}" data-k="${k}" title="${VIS[k].name}"${p ? "" : " disabled"} style="--c:${VIS[k].color}">
-    <canvas data-k="${k}"></canvas><span>${VIS[k].short}</span>${k === auto ? "<em>după literă</em>" : ""}</button>`).join("");
+    <canvas data-k="${k}"></canvas><span>${VIS[k].short}</span>${k === auto ? "<em>automat</em>" : ""}</button>`).join("");
   const dpr = devicePixelRatio || 1;
   for (const cv of $("shapeBtns").querySelectorAll("canvas")) {
     cv.width = 44 * dpr; cv.height = 26 * dpr; const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -663,6 +698,17 @@ function applyEdDrag(dt, shift) {
   } else {
     w.end = Math.max(S.end + dt, n ? P[n - 1].start + .015 : S.start + .05);
   }
+}
+/** Dragging a sound past the middle of its neighbour swaps the two sounds; the time slots stay. */
+function reorder(t, clientX) {
+  const S = edDrag.S, P = S.phones || [], j = edDrag.h.j;
+  const slotEnd = k => k + 1 < P.length ? P[k + 1].start : S.end, mid = k => (P[k].start + slotEnd(k)) / 2;
+  const k = j + 1 < P.length && t > mid(j + 1) ? j + 1 : j > 0 && t < mid(j - 1) ? j - 1 : j;
+  if (k === j) return false;
+  for (const f of ["ch", "v"]) { const x = P[j][f], y = P[k][f]; if (y === undefined) delete P[j][f]; else P[j][f] = y; if (x === undefined) delete P[k][f]; else P[k][f] = x; }
+  edDrag.h.j = k; selPhone = k; edDrag.x = clientX; edDrag.t0 = t;
+  applyEdDrag(0, false); markDirty(); refreshControls();
+  return true;
 }
 function addPhone() {
   const w = words[selected]; if (!w) return;
@@ -730,11 +776,13 @@ function drawEditor() {
   const ph = w.phones || [];
   if (ph.length && ph[0].start > w.start + .002) { c.fillStyle = "rgba(255,255,255,.035)"; c.fillRect(x0, E.phTop, edX(ph[0].start) - x0, E.phH - 4); }
   ph.forEach((p, j) => {
-    const a = edX(p.start), b = edX(phoneEnd(w, j)), cls = shapeOf(p), jd = judged(cls), col = jd ? VIS[cls].color : "#6b6b78";
+    const a = edX(p.start), b = edX(phoneEnd(w, j)), cls = shapeOf(w, j), jd = judged(cls), col = jd ? VIS[cls].color : "#6b6b78";
+    const glide = !p.v && autoOf(w)[j].wt === .5;
     const sel = j === selPhone, on = tNow >= p.start && tNow < phoneEnd(w, j), y0 = E.phTop, hh = E.phH - 4, ww = Math.max(2, b - a - 1);
     if (sel) { c.fillStyle = "rgba(255,255,255,.07)"; c.fillRect(a, E.wTop, ww, E.phTop - E.wTop); }
     c.fillStyle = col + (sel ? "60" : on ? "48" : jd ? "26" : "12"); c.beginPath(); c.roundRect(a + .5, y0, ww, hh, 6); c.fill();
-    c.strokeStyle = sel ? "#fff" : col + "99"; c.lineWidth = sel ? 2 : 1; c.stroke();
+    c.strokeStyle = sel ? "#fff" : col + "99"; c.lineWidth = sel ? 2 : 1; c.setLineDash(glide && !sel ? [4, 3] : []); c.stroke(); c.setLineDash([]);
+    if (glide && ww > 16) { c.fillStyle = col; c.font = "800 10px ui-rounded, system-ui"; c.fillText("½", a + ww - 11, y0 + 11); }
     if (jd && ww > 34) drawMouthShape(c, a + ww / 2, y0 + 15, Math.min(ww * .7, 34), VIS[cls], col, on ? 10 : 0);
     if (ww > 9) {
       c.fillStyle = jd ? col : p.v === "none" ? "#FF5A36" : "#8d8d99"; c.font = "800 15px ui-monospace, Menlo, monospace"; c.textAlign = "center";
@@ -866,7 +914,7 @@ addEventListener("mouseup", () => miniDrag = false);
 wc.addEventListener("mousedown", e => {
   if (ac.state === "suspended") ac.resume();
   const h = edHit(e.offsetX, e.offsetY), w = words[selected]; if (!h || !w) return;
-  if (h.type === "sel") { selPhone = h.j; edDrag = { h: { type: "move", j: h.j }, x: e.clientX, S: JSON.parse(JSON.stringify(w)), moved: false }; refreshEditor(); return; }
+  if (h.type === "sel") { selPhone = h.j; edDrag = { h: { type: "move", j: h.j }, x: e.clientX, t0: edT(e.offsetX), S: JSON.parse(JSON.stringify(w)), moved: false }; refreshEditor(); return; }
   if (h.type === "seek") { if (!wordLoop) play(h.t, w.end + .12); return; }
   if (h.type === "ph") selPhone = h.j;
   edDrag = { h, x: e.clientX, S: JSON.parse(JSON.stringify(w)), moved: false };
@@ -882,7 +930,9 @@ addEventListener("mousemove", e => {
   if (!edDrag) return;
   const dx = e.clientX - edDrag.x;
   if (!edDrag.moved) { if (Math.abs(dx) <= 2) return; edDrag.moved = true; pushUndo(); }
-  applyEdDrag(dx / edW() * (edView.t1 - edView.t0), e.shiftKey); markDirty();
+  const dts = dx / edW() * (edView.t1 - edView.t0);
+  if (edDrag.h.type === "move" && reorder(edDrag.t0 + dts, e.clientX)) return;
+  applyEdDrag(dts, e.shiftKey); markDirty();
 });
 addEventListener("mouseup", () => {
   if (!edDrag) return;
@@ -894,8 +944,8 @@ $("shapeBtns").addEventListener("click", e => {
   const b = e.target.closest("button"), w = words[selected], p = w && (w.phones || [])[selPhone]; if (!b || b.disabled || !p) return;
   pushUndo();
   const k = b.dataset.k;
-  if (k === "other") { if (classOf(p.ch) === "other") delete p.v; else p.v = "none"; }
-  else if (k === classOf(p.ch)) delete p.v; else p.v = k;
+  const auto = autoOf(w)[selPhone].cls || "other";
+  if (k === auto) delete p.v; else p.v = k === "other" ? "none" : k;
   markDirty(); refreshEditor();
 });
 $("phLetter").addEventListener("input", e => {
