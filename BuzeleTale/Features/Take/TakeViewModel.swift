@@ -324,7 +324,8 @@ final class TakeViewModel: ObservableObject {
         guard !tornDown else { return }
         if sample.tracked { lastTrackedHost = host }
         // Untracked: keep the last shape so the lips freeze instead of snapping shut.
-        if sample.tracked { lipShape = lipShape.blended(toward: LipShape(sample), by: 0.5) }
+        // The virtual lips ease toward this every display frame (LipsEaser), like the Studio editor.
+        if sample.tracked { lipShape = LipShape(sample) }
 
         switch phase {
         case .calibrating:

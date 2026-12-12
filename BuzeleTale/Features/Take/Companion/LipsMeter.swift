@@ -38,14 +38,21 @@ struct LipShape: Equatable {
 
     init(_ s: FaceSample) {
         func c(_ v: Float) -> Double { Double(min(1, max(0, v))) }
+        // Raw ARKit rounding is small on many faces: a clear "o" often peaks at 0.3-0.5 funnel/pucker,
+        // and a flat "bla" sits near 0.1. Stretch that range so the drawn lips really round.
+        let funnel = c((s.mouthFunnel - 0.06) / 0.4)
+        let pucker = c((s.mouthPucker - 0.06) / 0.42)
+        // Clearly rounded ("o" funnel, "u" pucker) hides the teeth; the milder forward push of ș/j keeps them.
+        let rounded = min(1, max(0, max((funnel - 0.45) / 0.3, (pucker - 0.6) / 0.3)))
         self.init(open: c(s.opening),
                   smile: c(s.mouthSmile),
-                  pucker: c(s.mouthPucker),
-                  funnel: c(s.mouthFunnel),
+                  pucker: pucker,
+                  funnel: funnel,
                   thin: c(max(s.mouthPress, s.mouthRoll)),
                   tongue: c(s.tongueOut ?? 0),
-                  // Teeth together: the lips have parted a little while the jaw stays nearly shut.
-                  teeth: c((s.opening - 0.03) / 0.05) * c((0.22 - s.jawOpen) / 0.1) * (1 - c((s.mouthFunnel - 0.4) / 0.3)),
+                  // Teeth together: the lips have parted a little while the jaw stays nearly shut,
+                  // and they are not rounded (a small-jaw "o" or "u" would otherwise show tooth rows).
+                  teeth: c((s.opening - 0.03) / 0.05) * c((0.22 - s.jawOpen) / 0.1) * (1 - rounded),
                   // Lower lip rolled in under the upper teeth, jaw nearly shut.
                   labio: c((s.mouthRoll - 0.2) / 0.3) * c((0.25 - s.jawOpen) / 0.12))
     }
@@ -64,9 +71,32 @@ struct LipShape: Equatable {
     }
 }
 
+/// Eases the drawn lips toward the tracked shape every display frame, the same way the Studio
+/// timing editor morphs its mouth between shapes: k = 1 - e^(-22 dt), about 45 ms to close 63% of the way.
+/// Frame-rate independent, so the morph looks the same at 60 and 120 Hz and between uneven ARKit samples.
+final class LipsEaser {
+    static let rate = 22.0
+    private var current: LipShape?
+    private var last: Date?
+
+    func step(toward target: LipShape, at now: Date) -> LipShape {
+        guard let cur = current, let last else {
+            current = target
+            self.last = now
+            return target
+        }
+        let dt = min(0.1, max(0, now.timeIntervalSince(last)))
+        self.last = now
+        let next = cur.blended(toward: target, by: 1 - exp(-dt * Self.rate))
+        current = next
+        return next
+    }
+}
+
 /// Virtual lips that copy the player's real lips: opening, width, smile, rounding, thickness.
 /// Sits under the camera close-up so it reads as live tracking.
 struct LipsMeter: View {
+    /// Target shape; the drawn lips ease toward it every frame.
     let shape: LipShape
     let tracked: Bool
 
@@ -74,7 +104,18 @@ struct LipsMeter: View {
     /// Extra room above and below the layout size so a tongue pointing up or down is not cut off.
     static let overhang: CGFloat = 16
 
+    @State private var easer = LipsEaser()
+
     var body: some View {
+        TimelineView(.animation) { timeline in
+            lips(easer.step(toward: shape, at: timeline.date))
+        }
+        .animation(.easeOut(duration: 0.2), value: tracked)
+        .accessibilityElement()
+        .accessibilityLabel("Buzele tale, urmărite live")
+    }
+
+    private func lips(_ shape: LipShape) -> some View {
         Canvas { c, size in
             let g = LipsGeometry(shape: shape,
                                  center: CGPoint(x: size.width / 2, y: Self.overhang + Self.size.height * 0.45))
@@ -90,7 +131,8 @@ struct LipsMeter: View {
                 teeth.fill(Path(roundedRect: CGRect(x: g.center.x - g.halfWidth * 0.55, y: g.innerTop - 1,
                                                     width: g.halfWidth * 1.1, height: h),
                                 cornerRadius: 1.5),
-                           with: .color(.white.opacity(0.92)))
+                           // Rounded lips ("o") cover the teeth, as in the Studio editor.
+                           with: .color(.white.opacity(0.92 * (1 - 0.85 * max(shape.funnel, shape.pucker)))))
                 // Tongue at the bottom of a wide-open mouth.
                 teeth.fill(Path(ellipseIn: CGRect(x: g.center.x - g.halfWidth * 0.45, y: g.innerBottom - 5,
                                                   width: g.halfWidth * 0.9, height: 9)),
@@ -153,9 +195,6 @@ struct LipsMeter: View {
         .frame(width: Self.size.width, height: Self.size.height + 2 * Self.overhang)
         .padding(.vertical, -Self.overhang)
         .shadow(color: Theme.pink.opacity(tracked ? 0.35 + 0.4 * shape.open : 0), radius: 10)
-        .animation(.easeOut(duration: 0.2), value: tracked)
-        .accessibilityElement()
-        .accessibilityLabel("Buzele tale, urmărite live")
     }
 }
 
@@ -190,18 +229,21 @@ struct LipsGeometry {
         let round = max(pucker, funnel)
 
         // Width: a smile stretches, a pucker or funnel pulls the corners in.
-        let w = 31 * (1 + 0.16 * smile - 0.38 * pucker - 0.22 * funnel)
+        let w = 31 * (1 + 0.16 * smile - 0.30 * pucker - 0.36 * funnel)
         halfWidth = w
         // Smiling lifts the corners.
         let cornerY = center.y - 5 * smile + 1.5 * thin
         let left = CGPoint(x: center.x - w, y: cornerY)
         let right = CGPoint(x: center.x + w, y: cornerY)
 
-        // Opening: the jaw drops the lower lip more than the upper one rises; a funnel adds a little "o".
+        // Opening: the jaw drops the lower lip more than the upper one rises.
+        // Rounded lips hold an "O" open even when the jaw barely moves: a funnel ("o") opens it tall,
+        // a pucker alone ("u") leaves a small one. ș/j keeps it low, with the teeth showing.
+        let roundGap = w * (0.8 * funnel + 0.3 * pucker * (1 - funnel)) * (1 - 0.5 * CGFloat(s.teeth))
         // A tongue out needs the lips parted around it.
         let tongueOut = CGFloat(s.tongue)
         // Teeth together and teeth on the lip need a small gap to show through.
-        let gap = max(16 * open + 5 * funnel * max(open, 0.25), 7 * tongueOut,
+        let gap = max(16 * open, roundGap, 7 * tongueOut,
                       5 * CGFloat(s.teeth), 3 * CGFloat(s.labio))
         innerTop = center.y - gap * 0.35
         innerBottom = center.y + gap * 0.65
