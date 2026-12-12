@@ -19,6 +19,12 @@ enum OverlayPalette {
     static let lime = hex("#C6FF3D")
     static let cyan = hex("#3DE0FF")
     static let miss = hex("#FF5A36")
+    /// PERFECT lyric shimmer and glow.
+    static let gold = hex("#FFD447")
+    /// Edge around a BUN lyric word.
+    static let goodEdge = hex("#2E5A00")
+    /// Unjudged lyric fill.
+    static let lyricWhite = CGColor(red: 1, green: 1, blue: 1, alpha: 0.92)
     static let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
     static let secondary = CGColor(red: 1, green: 1, blue: 1, alpha: 0.7)
     static let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -515,28 +521,203 @@ struct OverlayBuilder {
         return group
     }
 
-    /// A word is a solid color layer masked by its text, so its color can be keyframed reliably:
-    /// white, pink at word.start, then the judgement color after the verdict.
+    /// One lyric word, matching the live view:
+    /// - while it is sung only the letter OUTLINES sweep in (cyan); the fill stays white,
+    /// - the verdict colors the fill at once with a pop: PERFECT a moving gold shimmer, glow and sparkles,
+    ///   BUN lime, RATAT dimmed orange.
+    /// Colors sit on plain layers masked by text so they can be keyframed reliably.
     private func wordLayer(_ word: LyricWord, text: NSAttributedString, frame: CGRect, result: WordResult?) -> CALayer {
-        let layer = CALayer()
-        layer.frame = frame
-        layer.backgroundColor = OverlayPalette.white
+        let root = CALayer()
+        root.frame = frame
+        let bounds = root.bounds
+        let start = vt(word.start)
+        let end = max(vt(word.end), start + 0.05)
+        let decided = result.map { max(vt($0.decidedAt), start + 0.06) }
+        let judgement = result?.judgement
 
+        // Outline: stroke-only text, padded so the stroke is not clipped, revealed by a growing sweep mask.
+        let pad: CGFloat = 10
+        let padded = bounds.insetBy(dx: -pad, dy: -pad)
+        let stroke = NSMutableAttributedString(attributedString: text)
+        stroke.addAttributes([
+            NSAttributedString.Key(kCTStrokeWidthAttributeName as String): 12,
+            NSAttributedString.Key(kCTStrokeColorAttributeName as String): OverlayPalette.white,
+        ], range: NSRange(location: 0, length: stroke.length))
+
+        let sweep = CALayer()
+        sweep.frame = padded
+        let sweepMask = CALayer()
+        sweepMask.backgroundColor = OverlayPalette.black
+        sweepMask.anchorPoint = CGPoint(x: 0, y: 0.5)
+        sweepMask.bounds = CGRect(origin: .zero, size: padded.size)
+        sweepMask.position = CGPoint(x: 0, y: padded.height / 2)
+        sweepMask.add(OverlayAnim.keyframes("transform.scale.x", [(start, 0.0001), (end, 1.0)]), forKey: "sweep")
+        sweep.mask = sweepMask
+
+        let outline = CALayer()
+        outline.frame = CGRect(origin: .zero, size: padded.size)
+        outline.backgroundColor = OverlayPalette.cyan
+        outline.mask = textMask(stroke, frame: CGRect(x: pad, y: pad, width: bounds.width, height: bounds.height))
+        if let decided, let judgement {
+            let edge: CGColor
+            switch judgement {
+            case .perfect: edge = OverlayPalette.pink
+            case .good: edge = OverlayPalette.goodEdge
+            case .miss: edge = OverlayPalette.shade(0.35)
+            }
+            outline.add(OverlayAnim.keyframes("backgroundColor",
+                                              [(decided - 0.001, OverlayPalette.cyan), (decided, edge)]),
+                        forKey: "edge")
+        }
+        sweep.addSublayer(outline)
+        root.addSublayer(sweep)
+
+        // Fill: white until the verdict, then the verdict color.
+        let fill = CALayer()
+        fill.frame = bounds
+        fill.backgroundColor = OverlayPalette.lyricWhite
+        fill.mask = textMask(text, frame: bounds)
+        if let decided, let judgement {
+            let color: CGColor
+            switch judgement {
+            case .perfect: color = OverlayPalette.gold
+            case .good: color = OverlayPalette.lime
+            case .miss: color = OverlayPalette.hex("#FF5A36", alpha: 0.8)
+            }
+            fill.add(OverlayAnim.keyframes("backgroundColor",
+                                           [(decided - 0.001, OverlayPalette.lyricWhite), (decided, color)]),
+                     forKey: "color")
+        }
+        root.addSublayer(fill)
+
+        // Glow: cyan while sung, then gold or lime.
+        root.shadowOffset = .zero
+        root.shadowRadius = 16
+        root.shadowColor = OverlayPalette.cyan
+        var glow: [(TimeInterval, Any)] = [(start, 0.0), (start + 0.08, 0.5)]
+        if let decided, let judgement {
+            let (color, strength): (CGColor, Double)
+            switch judgement {
+            case .perfect: (color, strength) = (OverlayPalette.gold, 0.95)
+            case .good: (color, strength) = (OverlayPalette.lime, 0.7)
+            case .miss: (color, strength) = (OverlayPalette.clear, 0)
+            }
+            glow.append((decided - 0.001, 0.5))
+            glow.append((decided, strength))
+            root.add(OverlayAnim.keyframes("shadowColor", [(decided - 0.001, OverlayPalette.cyan), (decided, color)]),
+                     forKey: "glowColor")
+        }
+        root.add(OverlayAnim.keyframes("shadowOpacity", glow), forKey: "glow")
+
+        guard let decided, let judgement else { return root }
+
+        // Pop on the verdict.
+        root.add(OverlayAnim.keyframes("transform.scale", [(decided, 1.0), (decided + 0.11, 1.28), (decided + 0.32, 1.0)]),
+                 forKey: "pop")
+
+        if judgement == .perfect {
+            root.addSublayer(shimmer(text: text, bounds: bounds, from: decided))
+            for star in sparkles(seed: word.id, bounds: bounds, at: decided) { root.addSublayer(star) }
+        }
+        return root
+    }
+
+    private func textMask(_ text: NSAttributedString, frame: CGRect) -> CATextLayer {
         let mask = CATextLayer()
         mask.string = text
         mask.contentsScale = 2
-        mask.frame = layer.bounds
-        layer.mask = mask
+        mask.frame = frame
+        return mask
+    }
 
-        let start = vt(word.start)
-        var frames: [(TimeInterval, Any)] = [(start - 0.01, OverlayPalette.white), (start + 0.05, OverlayPalette.pink)]
-        if let result {
-            let decided = max(vt(result.decidedAt), start + 0.06)
-            frames.append((decided, OverlayPalette.pink))
-            frames.append((decided + 0.1, OverlayPalette.color(for: result.judgement)))
+    /// Gold, white and pink bands sliding through a PERFECT word, looping from the verdict on.
+    private func shimmer(text: NSAttributedString, bounds: CGRect, from decided: TimeInterval) -> CALayer {
+        let holder = CALayer()
+        holder.frame = bounds
+        holder.mask = textMask(text, frame: bounds)
+        holder.opacity = 0
+        holder.add(OverlayAnim.keyframes("opacity", [(decided, 0.0), (decided + 0.06, 1.0)]), forKey: "show")
+
+        // Two copies of the pattern side by side; sliding one pattern width loops seamlessly.
+        let w = max(bounds.width, 1)
+        let band = CAGradientLayer()
+        let g = OverlayPalette.gold, white = OverlayPalette.white, pink = OverlayPalette.pink
+        band.colors = [g, white, g, pink, g, white, g, pink, g]
+        band.startPoint = CGPoint(x: 0, y: 0.35)
+        band.endPoint = CGPoint(x: 1, y: 0.65)
+        band.anchorPoint = .zero
+        band.bounds = CGRect(x: 0, y: 0, width: 2 * w, height: bounds.height)
+        band.position = CGPoint(x: -w, y: 0)
+        let slide = CABasicAnimation(keyPath: "position.x")
+        slide.fromValue = -w
+        slide.toValue = 0
+        slide.duration = 1.1
+        slide.repeatCount = .greatestFiniteMagnitude
+        slide.beginTime = AVCoreAnimationBeginTimeAtZero + max(decided, 0.001)
+        slide.isRemovedOnCompletion = false
+        band.add(slide, forKey: "slide")
+        holder.addSublayer(band)
+        return holder
+    }
+
+    /// Sparkle burst around a PERFECT word, then three stars that keep twinkling while the line shows.
+    private func sparkles(seed: Int, bounds: CGRect, at decided: TimeInterval) -> [CALayer] {
+        var rng = SeededRandom(seed: UInt64(truncatingIfNeeded: seed &* 7919 &+ 17))
+        let colors = [OverlayPalette.white, OverlayPalette.gold, OverlayPalette.pink]
+        var stars: [CALayer] = []
+        for i in 0..<7 {
+            let p = CGPoint(x: bounds.width * (-0.05 + 1.1 * CGFloat(rng.next())),
+                            y: bounds.height * (-0.1 + 1.2 * CGFloat(rng.next())))
+            let out = CGPoint(x: (p.x - bounds.midX) * 0.35, y: (p.y - bounds.midY) * 0.5)
+            let r: CGFloat = 13
+            let star = CAShapeLayer()
+            star.bounds = CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)
+            star.position = p
+            star.path = Self.starPath(radius: r)
+            star.fillColor = colors[i % colors.count]
+            star.opacity = 0
+            let burst = 0.75
+            star.add(OverlayAnim.keyframes("opacity", [(decided - 0.001, 0.0), (decided, 1.0), (decided + burst, 0.0)]),
+                     forKey: "burst")
+            star.add(OverlayAnim.keyframes("transform.scale", [(decided, 0.2), (decided + 0.3, 1.2), (decided + burst, 0.6)]),
+                     forKey: "grow")
+            // Separate x/y keyframes: NSValue(cgPoint:) is UIKit-only and this file also builds on macOS.
+            star.add(OverlayAnim.keyframes("position.x", [(decided, p.x), (decided + burst, p.x + out.x)]), forKey: "flyX")
+            star.add(OverlayAnim.keyframes("position.y", [(decided, p.y), (decided + burst, p.y + out.y)]), forKey: "flyY")
+            if i < 3 {
+                // Twinkle: added after the burst, so it wins once it starts.
+                let twinkle = CAKeyframeAnimation(keyPath: "opacity")
+                twinkle.values = [0.0, 0.9, 0.0, 0.0]
+                twinkle.keyTimes = [0, 0.15, 0.3, 1]
+                twinkle.duration = 1.6 + Double(i) * 0.3
+                twinkle.repeatCount = .greatestFiniteMagnitude
+                twinkle.beginTime = AVCoreAnimationBeginTimeAtZero + max(decided + burst + 0.1 + Double(i) * 0.4, 0.001)
+                twinkle.isRemovedOnCompletion = false
+                star.add(twinkle, forKey: "twinkle")
+                let settle = CAKeyframeAnimation(keyPath: "transform.scale")
+                settle.values = [0.45]
+                settle.duration = 1
+                settle.beginTime = twinkle.beginTime
+                settle.fillMode = .forwards
+                settle.isRemovedOnCompletion = false
+                star.add(settle, forKey: "settle")
+            }
+            stars.append(star)
         }
-        layer.add(OverlayAnim.keyframes("backgroundColor", frames), forKey: "color")
-        return layer
+        return stars
+    }
+
+    /// Four-point star centered on (0, 0).
+    static func starPath(radius r: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let c = CGPoint.zero
+        path.move(to: CGPoint(x: 0, y: -r))
+        path.addQuadCurve(to: CGPoint(x: r, y: 0), control: c)
+        path.addQuadCurve(to: CGPoint(x: 0, y: r), control: c)
+        path.addQuadCurve(to: CGPoint(x: -r, y: 0), control: c)
+        path.addQuadCurve(to: CGPoint(x: 0, y: -r), control: c)
+        path.closeSubpath()
+        return path
     }
 
     // MARK: Pop-ups
