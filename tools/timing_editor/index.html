@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>BuzeleTale · timing editor</title>
+<style>
+  :root { --bg:#000; --surface:#171717; --line:#2a2a2a; --pink:#FF2D6F; --lime:#C6FF3D; --cyan:#3DE0FF; --text:#fff; --dim:#9a9a9a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font: 600 14px/1.4 ui-rounded, -apple-system, system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:20px; font-weight:900; color:var(--pink); letter-spacing:.5px; }
+  .sp { flex:1; }
+  button, select { background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button:hover { border-color:#555; }
+  button.primary { background:var(--pink); border-color:var(--pink); color:#000; font-weight:900; }
+  label { color:var(--dim); display:flex; align-items:center; gap:8px; }
+  #status { color:var(--dim); min-width:140px; text-align:right; }
+  #wrap { position:relative; overflow-x:auto; overflow-y:hidden; border-bottom:1px solid var(--line); background:#050505; }
+  #canvas { display:block; cursor:crosshair; }
+  #karaoke { padding:28px 20px 10px; text-align:center; font-size:34px; font-weight:900; min-height:96px; }
+  #karaoke span { color:#555; transition: color .05s; }
+  #karaoke span.on { color:var(--pink); text-shadow:0 0 18px rgba(255,45,111,.6); }
+  #next { text-align:center; color:#444; font-size:20px; font-weight:800; min-height:30px; }
+  #help { padding:14px 20px; color:var(--dim); font-weight:500; }
+  kbd { background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:1px 6px; font: 600 12px ui-monospace, monospace; color:var(--text); }
+  #sel { color:var(--cyan); font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BuzeleTale · timing</h1>
+  <button id="play">▶︎ Play</button>
+  <label>Sursă <select id="src"><option value="mix">Mix</option><option value="vocals">Doar voce</option></select></label>
+  <label>Zoom <input id="zoom" type="range" min="60" max="600" value="180"></label>
+  <span id="sel"></span>
+  <span class="sp"></span>
+  <span id="status">se încarcă…</span>
+  <button class="primary" id="save">Salvează</button>
+</header>
+<div id="wrap"><canvas id="canvas" height="300"></canvas></div>
+<div id="karaoke"></div>
+<div id="next"></div>
+<div id="help">
+  Click pe undă = mută cursorul · <kbd>Space</kbd> play/pauză · click pe un cuvânt = îl selectează și îl cântă ·
+  trage marginea stângă/dreaptă a unui cuvânt = start/final · trage mijlocul = mută tot cuvântul ·
+  <kbd>←</kbd>/<kbd>→</kbd> start ±10 ms · <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> final ±10 ms ·
+  <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> tot cuvântul ±10 ms · <kbd>Tab</kbd> cuvântul următor ·
+  <kbd>T</kbd> în timpul redării = pune startul cuvântului selectat aici și trece la următorul (tap-along).
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $("canvas"), ctx = canvas.getContext("2d"), wrap = $("wrap");
+const ac = new AudioContext();
+let data, words = [], winStart = 0, buffers = {}, peaks = {}, pxPerSec = 180;
+let playing = null, playhead = 0, selected = -1, drag = null, dirty = false;
+const H = 300, WAVE_TOP = 30, WAVE_H = 170, WORD_TOP = 215, WORD_H = 60;
+
+async function load() {
+  data = await (await fetch("/data")).json();
+  words = data.words; winStart = data.windowStart;
+  for (const k of ["mix", "vocals"]) {
+    const ab = await (await fetch(`/audio/${k}.wav`)).arrayBuffer();
+    buffers[k] = await ac.decodeAudioData(ab);
+  }
+  playhead = Math.max(0, words[0].start - winStart - 1.5);
+  layout(); $("status").textContent = `${words.length} cuvinte`;
+  const x = (words[0].start - winStart - 2) * pxPerSec; wrap.scrollLeft = Math.max(0, x);
+}
+
+function computePeaks(buf) {
+  const ch = buf.getChannelData(0), n = Math.ceil(buf.duration * pxPerSec), step = ch.length / n, out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let m = 0; const a = Math.floor(i * step), b = Math.floor((i + 1) * step);
+    for (let j = a; j < b; j++) { const v = Math.abs(ch[j]); if (v > m) m = v; } out[i] = m; }
+  return out;
+}
+function layout() {
+  const dur = buffers.mix.duration;
+  canvas.width = Math.ceil(dur * pxPerSec); canvas.style.width = canvas.width + "px";
+  peaks.mix = computePeaks(buffers.mix); peaks.vocals = computePeaks(buffers.vocals); draw();
+}
+const xOf = t => (t - winStart) * pxPerSec;      // song time -> px
+const tOf = x => x / pxPerSec + winStart;        // px -> song time
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, H);
+  // seconds ruler
+  ctx.fillStyle = "#666"; ctx.font = "600 11px ui-monospace, monospace";
+  for (let s = Math.ceil(winStart); s < winStart + buffers.mix.duration; s++) {
+    const x = xOf(s); ctx.fillRect(x, 0, 1, s % 5 ? 6 : 12);
+    if (s % 5 === 0 || pxPerSec > 250) { const m = Math.floor(s / 60); ctx.fillText(`${m}:${String(s % 60).padStart(2, "0")}`, x + 3, 22); }
+  }
+  // waveforms: mix faint, vocals bright
+  const mid = WAVE_TOP + WAVE_H / 2;
+  for (const [k, col] of [["mix", "rgba(255,255,255,.13)"], ["vocals", "rgba(61,224,255,.85)"]]) {
+    ctx.fillStyle = col; const p = peaks[k];
+    for (let i = 0; i < p.length; i++) { const h = p[i] * WAVE_H * 0.95; ctx.fillRect(i, mid - h / 2, 1, Math.max(1, h)); }
+  }
+  // words
+  ctx.font = "800 14px ui-rounded, system-ui";
+  words.forEach((w, i) => {
+    const x0 = xOf(w.start), x1 = xOf(w.end), sel = i === selected;
+    ctx.fillStyle = sel ? "rgba(255,45,111,.18)" : "rgba(255,255,255,.04)"; ctx.fillRect(x0, WAVE_TOP, x1 - x0, WAVE_H);
+    ctx.fillStyle = sel ? "#FF2D6F" : (w.line % 2 ? "#3a3a3a" : "#2c2c2c");
+    ctx.beginPath(); ctx.roundRect(x0, WORD_TOP + (i % 2) * 16, Math.max(6, x1 - x0), WORD_H - 16, 7); ctx.fill();
+    ctx.fillStyle = "#C6FF3D"; ctx.fillRect(x0, WAVE_TOP, 2, WORD_TOP + WORD_H - WAVE_TOP);
+    ctx.fillStyle = sel ? "#000" : "#fff"; ctx.save();
+    ctx.beginPath(); ctx.rect(x0, WORD_TOP, Math.max(6, x1 - x0), WORD_H); ctx.clip();
+    ctx.fillText(w.text, x0 + 5, WORD_TOP + (i % 2) * 16 + 27); ctx.restore();
+  });
+  // playhead
+  const px = playhead * pxPerSec; ctx.fillStyle = "#FF2D6F"; ctx.fillRect(px, 0, 2, H);
+}
+
+function now() { return playing ? playing.offset + (ac.currentTime - playing.t0) : playhead; }
+function play(from, until) {
+  stop(); const src = ac.createBufferSource(); src.buffer = buffers[$("src").value]; src.connect(ac.destination);
+  const t0 = ac.currentTime + 0.05; src.start(t0, Math.max(0, from), until ? until - from : undefined);
+  playing = { src, t0, offset: from }; src.onended = () => { if (playing && playing.src === src) { playhead = now(); playing = null; $("play").textContent = "▶︎ Play"; } };
+  $("play").textContent = "❚❚ Pauză"; tick();
+}
+function stop() { if (playing) { playhead = now(); const s = playing.src; playing = null; s.stop(); } $("play").textContent = "▶︎ Play"; }
+function tick() {
+  const t = now(); playhead = t; draw(); karaoke(t + winStart);
+  const px = t * pxPerSec; if (playing && (px < wrap.scrollLeft + 60 || px > wrap.scrollLeft + wrap.clientWidth - 120)) wrap.scrollLeft = px - 160;
+  if (playing) requestAnimationFrame(tick);
+}
+function karaoke(t) {
+  let li = words.find(w => w.end + 0.3 > t)?.line ?? words[words.length - 1].line;
+  const line = words.filter(w => w.line === li), next = words.filter(w => w.line === li + 1);
+  $("karaoke").innerHTML = line.map(w => `<span class="${t >= w.start ? "on" : ""}">${w.text}</span>`).join(" ");
+  $("next").textContent = next.map(w => w.text).join(" ");
+}
+
+function hit(x, y) {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i], x0 = xOf(w.start), x1 = xOf(w.end);
+    if (x >= x0 - 5 && x <= x1 + 5 && y >= WAVE_TOP) {
+      if (Math.abs(x - x0) <= 6) return { i, mode: "start" };
+      if (Math.abs(x - x1) <= 6) return { i, mode: "end" };
+      if (y >= WORD_TOP) return { i, mode: "move" };
+    }
+  }
+  return null;
+}
+canvas.addEventListener("mousemove", e => {
+  const h = drag ? { mode: drag.mode } : hit(e.offsetX, e.offsetY);
+  canvas.style.cursor = !h ? "crosshair" : h.mode === "move" ? "grab" : "ew-resize";
+  if (!drag) return;
+  const w = words[drag.i], dt = (e.offsetX - drag.x) / pxPerSec; drag.moved = true;
+  if (drag.mode === "start") w.start = Math.min(drag.s + dt, w.end - 0.05);
+  if (drag.mode === "end") w.end = Math.max(drag.e + dt, w.start + 0.05);
+  if (drag.mode === "move") { w.start = drag.s + dt; w.end = drag.e + dt; }
+  dirty = true; status(); draw();
+});
+canvas.addEventListener("mousedown", e => {
+  const h = hit(e.offsetX, e.offsetY);
+  if (h) { selected = h.i; const w = words[h.i]; drag = { ...h, x: e.offsetX, s: w.start, e: w.end, moved: false }; showSel(); draw(); }
+  else { stop(); playhead = e.offsetX / pxPerSec; draw(); karaoke(playhead + winStart); }
+});
+window.addEventListener("mouseup", () => {
+  if (drag && !drag.moved) { const w = words[drag.i]; play(w.start - winStart - 0.25, w.end - winStart + 0.15); }
+  drag = null;
+});
+function round3(v) { return Math.round(v * 1000) / 1000; }
+function showSel() { const w = words[selected]; $("sel").textContent = w ? `${w.text}  ${w.start.toFixed(3)} → ${w.end.toFixed(3)}` : ""; }
+function status() { $("status").textContent = dirty ? "nesalvat" : "salvat"; showSel(); }
+window.addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); playing ? stop() : play(playhead); return; }
+  if (e.code === "Tab") { e.preventDefault(); selected = Math.min(words.length - 1, selected + (e.shiftKey ? -1 : 1)); showSel(); draw(); return; }
+  if (e.code === "KeyT" && playing && selected >= 0) {
+    const w = words[selected], len = w.end - w.start, t = now() + winStart - 0.08;
+    w.start = t; w.end = t + len; selected = Math.min(words.length - 1, selected + 1); dirty = true; status(); return;
+  }
+  if (selected < 0 || !["ArrowLeft", "ArrowRight"].includes(e.code)) return;
+  e.preventDefault(); const d = (e.code === "ArrowRight" ? 1 : -1) * 0.01, w = words[selected];
+  if (e.altKey) { w.start += d; w.end += d; } else if (e.shiftKey) w.end = Math.max(w.start + 0.05, w.end + d); else w.start = Math.min(w.end - 0.05, w.start + d);
+  dirty = true; status(); draw();
+});
+$("play").onclick = () => playing ? stop() : play(playhead);
+$("zoom").oninput = e => { const c = (wrap.scrollLeft + wrap.clientWidth / 2) / pxPerSec; pxPerSec = +e.target.value; layout(); wrap.scrollLeft = c * pxPerSec - wrap.clientWidth / 2; };
+$("save").onclick = async () => {
+  words.forEach(w => { w.start = round3(w.start); w.end = round3(w.end); });
+  const r = await fetch("/save", { method: "POST", body: JSON.stringify({ words }) });
+  if (r.ok) { dirty = false; $("status").textContent = "salvat ✓ (rebuild app)"; } else $("status").textContent = "eroare la salvare";
+};
+window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+load();
+</script>
+</body>
+</html>
