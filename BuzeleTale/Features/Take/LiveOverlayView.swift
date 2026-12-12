@@ -116,7 +116,7 @@ struct LiveOverlayView: View {
             }
         } else {
             HStack(alignment: .top) {
-                ReferenceBadge(t: t)
+                if vm.isPractice { PracticeBadge() } else { ReferenceBadge(t: t) }
                 Spacer()
                 LipsColumn(lips: vm.lipShape, tracked: vm.faceVisible, onExit: onExit) {
                     lipsMirror
@@ -747,6 +747,25 @@ struct CenteredFlowLayout: Layout {
 }
 
 // MARK: - Reference badge
+
+/// Top left in a practice run: it does not count.
+struct PracticeBadge: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 14, weight: .black))
+            Text("EXERSEZI · FĂRĂ SCOR")
+                .font(Theme.body(14, weight: .black))
+                .tracking(1.2)
+        }
+        .foregroundStyle(Theme.cyan)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Capsule().fill(Theme.cyan.opacity(0.14)))
+        .overlay(Capsule().stroke(Theme.cyan, lineWidth: 1.5))
+        .shadow(color: Theme.cyan.opacity(0.5), radius: 10)
+    }
+}
 
 struct ReferenceBadge: View {
     let t: TimeInterval

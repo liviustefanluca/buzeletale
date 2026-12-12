@@ -207,4 +207,6 @@ enum TakeMode: Hashable {
     case reference
     /// Live 1v1 against a nearby phone: scored like compete, no clip, not on the leaderboard.
     case battle
+    /// Warm-up run: words light up as you hit them, but no score, no clip, no leaderboard.
+    case practice
 }

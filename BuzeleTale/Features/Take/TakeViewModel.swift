@@ -22,6 +22,8 @@ final class TakeViewModel: ObservableObject {
         case finishing
         case results
         case referenceSaved
+        /// Practice only: the run is over, offer another one.
+        case practiceDone
         case failed(String)
     }
 
@@ -169,6 +171,7 @@ final class TakeViewModel: ObservableObject {
 
     var isCompete: Bool { mode == .compete }
     var isBattle: Bool { mode == .battle }
+    var isPractice: Bool { mode == .practice }
     /// Compete and battle are scored; reference only records.
     var isScored: Bool { mode != .reference }
 
@@ -543,6 +546,12 @@ final class TakeViewModel: ObservableObject {
         }
 
         finishScorer()
+
+        if mode == .practice {
+            _ = buildLog()   // fills the word counts for the practice screen
+            phase = .practiceDone
+            return
+        }
 
         var raw: RecordedTake?
         var recordError = recordingStartError

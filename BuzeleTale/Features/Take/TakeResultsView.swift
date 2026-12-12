@@ -270,6 +270,54 @@ struct ReferenceSavedView: View {
     }
 }
 
+/// End of a practice run: how many words landed, then another run or back to the song.
+struct PracticeDoneView: View {
+    @ObservedObject var vm: TakeViewModel
+    let onAgain: () -> Void
+    let onDone: () -> Void
+    @State private var shown = false
+
+    var body: some View {
+        let hit = vm.counts.perfect + vm.counts.good
+        let total = hit + vm.counts.almost + vm.counts.miss
+        VStack(spacing: 22) {
+            Spacer()
+            ZStack {
+                Circle().fill(Theme.cyan.opacity(0.15)).frame(width: 150, height: 150)
+                    .scaleEffect(shown ? 1 : 0.4)
+                Image(systemName: "arrow.counterclockwise.circle.fill")
+                    .font(.system(size: 84, weight: .bold))
+                    .foregroundStyle(Theme.cyan)
+                    .shadow(color: Theme.cyan.opacity(0.8), radius: 24)
+                    .rotationEffect(.degrees(shown ? 0 : -200))
+            }
+            Text("Bună încălzire!")
+                .font(Theme.display(36))
+                .foregroundStyle(.white)
+            Text(total > 0 ? "Ai prins \(hit) din \(total) cuvinte.\nCând ești gata, joacă one take."
+                           : "Când ești gata, joacă one take.")
+                .font(Theme.body(18, weight: .bold))
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            Spacer()
+            Button(action: onAgain) {
+                Label("Încă o dată", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(HomePrimaryButtonStyle(color: Theme.cyan))
+            Button("Înapoi la piesă", action: onDone)
+                .font(Theme.body(17, weight: .heavy))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(height: 44)
+        }
+        .padding(24)
+        .opacity(shown ? 1 : 0)
+        .onAppear {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { shown = true }
+        }
+    }
+}
+
 // MARK: - Clip player
 
 /// The finished clip on a loop: tap the picture to pause or play, drag the bar under it to seek.

@@ -4,12 +4,16 @@ import UIKit
 /// Full-screen take flow: calibration, countdown, live take, results and share.
 struct TakeFlowView: View {
     private let onClose: () -> Void
+    /// Practice: "Încă o dată" closes this run and asks the presenter for a fresh one.
+    private let onAgain: (() -> Void)?
     private let duel: DuelSession?
     @StateObject private var vm: TakeViewModel
     @State private var closed = false
 
-    init(song: Song, mode: TakeMode, duel: DuelSession? = nil, onClose: @escaping () -> Void) {
+    init(song: Song, mode: TakeMode, duel: DuelSession? = nil, onAgain: (() -> Void)? = nil,
+         onClose: @escaping () -> Void) {
         self.onClose = onClose
+        self.onAgain = onAgain
         self.duel = duel
         _vm = StateObject(wrappedValue: TakeViewModel(song: song, mode: mode, duel: duel))
     }
@@ -88,13 +92,15 @@ struct TakeFlowView: View {
             }
         case .referenceSaved:
             ReferenceSavedView(vm: vm, onDone: close)
+        case .practiceDone:
+            PracticeDoneView(vm: vm, onAgain: { onAgain?(); close() }, onDone: close)
         case .failed(let message):
             TakeErrorView(message: message, opensSettings: vm.failureOpensSettings, onClose: close)
         }
     }
 
     private func requestExit() {
-        if vm.phase == .live || vm.phase == .waitingForRival {
+        if (vm.phase == .live || vm.phase == .waitingForRival) && !vm.isPractice {
             vm.showExitConfirm = true
         } else {
             close()
