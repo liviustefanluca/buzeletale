@@ -73,6 +73,11 @@ final class DuelSession: ObservableObject {
     private var startSent = false
     private var timeoutTask: Task<Void, Never>?
     private var lastStateSent: TimeInterval = 0
+    private var videoWatch: Task<Void, Never>?
+    /// No picture from the opponent for this long during the duel: reconnect the video.
+    static let videoStall: TimeInterval = 3.5
+    /// No picture at all this long after the duel connected (or after the last restart): reconnect.
+    static let videoFirstWait: TimeInterval = 5
 
     init() {
         link = DuelLink(handle: Services.profile?.handle ?? "")
@@ -207,6 +212,35 @@ final class DuelSession: ObservableObject {
         stage = .battle
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         if isInviter { syncClock() }
+        startVideoWatch()
+    }
+
+    /// Keeps the opponent's camera alive for the whole duel: when no picture has come out of the decoder for a
+    /// few seconds, the video connection is opened again (the inviter does it; the invitee asks for it).
+    private func startVideoWatch() {
+        videoWatch?.cancel()
+        videoSender.rivalFrames.resetWatch()
+        videoWatch = Task { [weak self] in
+            var since = CACurrentMediaTime()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.stage == .battle else { return }
+                // Once the opponent finished, their camera stops on purpose.
+                guard self.rivalFinal == nil, !self.rivalLeft else { since = CACurrentMediaTime(); continue }
+                let now = CACurrentMediaTime()
+                let stalled: Bool
+                if let gap = self.videoSender.rivalFrames.sinceLastPicture {
+                    stalled = gap > Self.videoStall && now - since > Self.videoStall
+                } else {
+                    stalled = now - since > Self.videoFirstWait
+                }
+                guard stalled else { continue }
+                NSLog("%@", "[Duel] no camera from @\(self.rivalHandle), reconnecting video")
+                if self.isInviter { self.link.restartVideo() } else { self.link.send(.restartVideo) }
+                self.videoSender.rivalFrames.resetWatch()
+                since = now
+            }
+        }
     }
 
     private func disconnected() {
@@ -265,6 +299,8 @@ final class DuelSession: ObservableObject {
     }
 
     private func teardownMedia() {
+        videoWatch?.cancel()
+        videoWatch = nil
         videoSender.detach()
         reader?.stop()
         reader = nil
@@ -333,6 +369,8 @@ final class DuelSession: ObservableObject {
     private func startRematch() {
         clearRunState()
         run += 1
+        // The opponent's camera paused between takes: give it a fresh grace period.
+        startVideoWatch()
     }
 
     // MARK: Messages
@@ -367,6 +405,8 @@ final class DuelSession: ObservableObject {
             rivalFinal = f
         case .rematch:
             startRematch()
+        case .restartVideo:
+            if isInviter { link.restartVideo() }
         case .leave:
             rivalLeft = true
             if rivalFinal == nil, stage == .battle { fail("@\(rivalHandle) a ieșit din duel.") }

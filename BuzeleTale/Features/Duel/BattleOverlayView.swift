@@ -277,11 +277,57 @@ struct RivalMirror: View {
     }
 }
 
+/// Hosts the duel's shared frame view inside a container of its own. The shared view is (re)claimed on every
+/// update and layout, so if another host briefly took it (a transition, a rematch) it comes back instead of
+/// leaving this half black.
 struct DuelFrameHost: UIViewRepresentable {
     let view: DuelFrameView
 
-    func makeUIView(context: Context) -> DuelFrameView { view }
-    func updateUIView(_ uiView: DuelFrameView, context: Context) {}
+    func makeUIView(context: Context) -> DuelFrameContainer {
+        let container = DuelFrameContainer()
+        container.frameView = view
+        return container
+    }
+
+    func updateUIView(_ container: DuelFrameContainer, context: Context) {
+        container.frameView = view
+        container.claim()
+    }
+}
+
+final class DuelFrameContainer: UIView {
+    weak var frameView: DuelFrameView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func claim() {
+        guard let frameView else { return }
+        if frameView.superview !== self {
+            frameView.removeFromSuperview()
+            addSubview(frameView)
+        }
+        frameView.frame = bounds
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Layout only picks up an orphaned view, so two live hosts never trade it back and forth.
+        guard let frameView else { return }
+        if frameView.superview == nil { addSubview(frameView) }
+        if frameView.superview === self { frameView.frame = bounds }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { claim() }
+    }
 }
 
 // MARK: - Waiting for the shared start

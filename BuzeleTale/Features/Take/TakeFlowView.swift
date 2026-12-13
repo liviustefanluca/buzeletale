@@ -57,8 +57,30 @@ struct TakeFlowView: View {
         }
     }
 
+    /// Waiting, live and finishing share one battle screen. Kept as one view so the opponent's camera view
+    /// (a single UIView owned by the duel) is never moved between two hosts mid-duel, which could leave it detached.
+    private var showsBattle: Bool {
+        guard duel != nil else { return false }
+        switch vm.phase {
+        case .waitingForRival, .live, .finishing: return true
+        default: return false
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
+        if let duel, showsBattle {
+            ZStack {
+                BattleOverlayView(vm: vm, duel: duel, onExit: vm.phase == .finishing ? nil : requestExit)
+                if vm.phase == .finishing { FinishingBadge() }
+            }
+        } else {
+            soloContent
+        }
+    }
+
+    @ViewBuilder
+    private var soloContent: some View {
         switch vm.phase {
         case .preparing:
             PreparingView(song: vm.song, onExit: requestExit)

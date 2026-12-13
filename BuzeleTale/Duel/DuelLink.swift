@@ -50,6 +50,14 @@ final class DuelLink: @unchecked Sendable {
     private var rival: DuelPeer?
     private var token: String?
     private var isConnected = false
+    /// This phone sent the challenge, so it opens (and reopens) the video connection.
+    private var isInviter = false
+    /// Bumped for every video connection attempt: callbacks and timers of older attempts do nothing.
+    private var videoAttempt = 0
+    private var videoReady = false
+    /// A video connection not ready by then is dropped and tried again.
+    static let videoConnectTimeout: TimeInterval = 4
+    static let videoRetryDelay: TimeInterval = 0.5
     private var pending: [ObjectIdentifier: DuelWire] = [:]
 
     init(handle: String) {
@@ -170,6 +178,7 @@ final class DuelLink: @unchecked Sendable {
             let t = UUID().uuidString
             token = t
             rival = peer
+            isInviter = true
             NSLog("%@", "[Duel] inviting @\(peer.handle) to \(songId)")
             let wire = DuelWire(NWConnection(to: peer.endpoint, using: Self.parameters()), queue: queue, name: "control")
             control = wire
@@ -194,11 +203,26 @@ final class DuelLink: @unchecked Sendable {
 
     /// Inviter side: the invitee answered. Accepting opens the video connection.
     private func accepted() {
-        guard let rival, let token else { return }
+        guard let rival else { return }
         isConnected = true
         stopBrowser()
         NSLog("%@", "[Duel] @\(rival.handle) accepted")
         DispatchQueue.main.async { [weak self] in self?.onConnected?(rival) }
+        openVideo()
+    }
+
+    /// Inviter side (queue only): opens the video connection, replacing any earlier one. A connection that fails,
+    /// drops or is not ready within `videoConnectTimeout` is tried again for as long as the duel lasts, so the
+    /// opponent's camera always comes back.
+    private func openVideo() {
+        guard isInviter, isConnected, let rival, let token else { return }
+        videoAttempt += 1
+        let attempt = videoAttempt
+        videoReady = false
+        let old = video
+        video = nil
+        old?.cancel()
+        if attempt > 1 { NSLog("%@", "[Duel] video connect, attempt \(attempt)") }
 
         let wire = DuelWire(NWConnection(to: rival.endpoint, using: Self.parameters()), queue: videoQueue, name: "video")
         video = wire
@@ -206,10 +230,39 @@ final class DuelLink: @unchecked Sendable {
             guard let self, let wire else { return }
             let hello = Hello(kind: .video, token: token, id: self.myId, handle: self.handle, songId: nil)
             wire.send(WireType.hello.rawValue, hello.encoded())
-            NSLog("%@", "[Duel] video connected")
-            DispatchQueue.main.async { [weak self] in self?.onVideo?(wire) }
+            self.queue.async {
+                guard attempt == self.videoAttempt, self.isConnected else { return }
+                self.videoReady = true
+                NSLog("%@", "[Duel] video connected")
+                DispatchQueue.main.async { [weak self] in self?.onVideo?(wire) }
+            }
+        }
+        wire.onClosed = { [weak self] error in
+            self?.queue.async {
+                guard let self, attempt == self.videoAttempt, self.isConnected else { return }
+                NSLog("%@", "[Duel] video closed: \(String(describing: error)), reconnecting")
+                self.video = nil
+                self.queue.asyncAfter(deadline: .now() + Self.videoRetryDelay) {
+                    guard attempt == self.videoAttempt, self.isConnected, self.video == nil else { return }
+                    self.openVideo()
+                }
+            }
         }
         wire.start()
+        queue.asyncAfter(deadline: .now() + Self.videoConnectTimeout) { [weak self] in
+            guard let self, attempt == self.videoAttempt, self.isConnected, !self.videoReady else { return }
+            NSLog("%@", "[Duel] video not ready after \(Self.videoConnectTimeout) s, retrying")
+            self.openVideo()
+        }
+    }
+
+    /// Opens a fresh video connection (inviter only; the invitee asks with `DuelMessage.restartVideo`).
+    func restartVideo() {
+        queue.async { [self] in
+            guard isInviter, isConnected else { return }
+            NSLog("%@", "[Duel] video restart requested")
+            openVideo()
+        }
     }
 
     // MARK: Being invited
@@ -244,6 +297,7 @@ final class DuelLink: @unchecked Sendable {
         control = wire
         rival = peer
         token = hello.token
+        isInviter = false
         NSLog("%@", "[Duel] challenge from @\(peer.handle): \(songId)")
         wire.onFrame = { [weak self, weak wire] type, body in
             guard let self, let wire, wire === self.control else { return }
@@ -285,7 +339,10 @@ final class DuelLink: @unchecked Sendable {
         }
         // Frames go to the reader once the session attaches one.
         wire.onFrame = nil
+        // A reconnect replaces the old video connection.
+        let old = video
         video = wire
+        if let old, old !== wire { old.cancel() }
         NSLog("%@", "[Duel] video connected")
         DispatchQueue.main.async { [weak self] in self?.onVideo?(wire) }
     }
@@ -331,6 +388,8 @@ final class DuelLink: @unchecked Sendable {
         rival = nil
         token = nil
         isConnected = false
+        videoAttempt += 1
+        videoReady = false
         c?.cancel()
         v?.cancel()
     }

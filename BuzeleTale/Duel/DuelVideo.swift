@@ -660,6 +660,22 @@ final class RivalFrames: @unchecked Sendable {
     private var session: VTDecompressionSession?
     private var format: CMFormatDescription?
     private var failures = 0
+    /// Decode errors in a row; past `resetAfter` the decoder starts again on the next keyframe.
+    private var failStreak = 0
+    static let resetAfter = 5
+    /// When the last picture came out of the decoder (my clock), for the stall watchdog.
+    private var lastPicture: TimeInterval = 0
+
+    /// Seconds since the opponent's last decoded picture, or nil if none came yet.
+    var sinceLastPicture: TimeInterval? {
+        lock.lock(); defer { lock.unlock() }
+        return lastPicture == 0 ? nil : CACurrentMediaTime() - lastPicture
+    }
+
+    /// Forgets the last picture time (a new duel or a new video connection).
+    func resetWatch() {
+        lock.lock(); lastPicture = 0; lock.unlock()
+    }
 
     func setActive(_ on: Bool) {
         lock.lock()
@@ -713,6 +729,14 @@ final class RivalFrames: @unchecked Sendable {
     /// Decodes one frame and hands the picture to `shown` (with the sample's time). Call from one queue.
     func decode(_ sample: CMSampleBuffer, isKeyframe: Bool, shown: @escaping (CVPixelBuffer, CMTime) -> Void) {
         guard let desc = CMSampleBufferGetFormatDescription(sample) else { return }
+        if failStreak >= Self.resetAfter, let broken = session {
+            // Errors in a row: a fresh decoder from the next keyframe beats a frozen half.
+            NSLog("%@", "[Duel] rival decoder reset after \(failStreak) errors")
+            VTDecompressionSessionInvalidate(broken)
+            session = nil
+            format = nil
+            failStreak = 0
+        }
         if session == nil || format.map({ !CMFormatDescriptionEqual($0, otherFormatDescription: desc) }) ?? true {
             // A new decoder starts on a keyframe, or it shows garbage until the next one.
             guard isKeyframe else { return }
@@ -740,9 +764,12 @@ final class RivalFrames: @unchecked Sendable {
             guard let self else { return }
             guard status == noErr, let image else {
                 self.failures += 1
+                self.failStreak += 1
                 if self.failures % 30 == 1 { NSLog("%@", "[Duel] rival decode error \(status)") }
                 return
             }
+            self.failStreak = 0
+            self.lock.lock(); self.lastPicture = CACurrentMediaTime(); self.lock.unlock()
             self.record(image, pts: pts.seconds)
             shown(image, pts)
         }
@@ -751,6 +778,7 @@ final class RivalFrames: @unchecked Sendable {
             VTDecompressionSessionInvalidate(session)
             self.session = nil
             format = nil
+            failStreak = 0
         }
     }
 }

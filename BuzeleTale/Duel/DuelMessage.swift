@@ -23,6 +23,8 @@ enum DuelMessage: Codable {
     case rematch
     /// The sender is leaving the duel.
     case leave
+    /// The sender has not seen the receiver's camera for a while: the inviter reopens the video connection.
+    case restartVideo
 
     func encoded() -> Data? {
         let encoder = PropertyListEncoder()
